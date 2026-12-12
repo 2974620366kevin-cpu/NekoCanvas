@@ -619,7 +619,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v0.9")
+    root.title("NekoCanvas · v1.0")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
@@ -693,6 +693,17 @@ def open_window():
         dialog.title("NekoCanvas · 画质与复现")
         dialog.transient(root)
         dialog.grab_set()
+        label(dialog, "快速方案", 14, bold=True).pack(anchor="w")
+        presets = tk.Frame(dialog, bg=surface)
+        presets.pack(fill="x", pady=(6, 12))
+        def select_quality(level):
+            mode.set(FAST if level == 0 else FINE)
+            enhance.set(level == 2)
+            regional.set(multi.get() and level > 0)
+            export.set("长边 2K" if level == 2 else "原尺寸")
+        for index, title in enumerate(("快速试稿", "精细插画", "高清细化 · 2K")):
+            ttk.Button(presets, text=title, command=lambda n=index: select_quality(n),
+                       style="Studio.TButton").pack(side="left", padx=2)
         fixes = tk.Frame(dialog, bg=surface)
         fixes.pack(fill="x", pady=(0, 4))
         for caption_text, variable in (("面部细化", face_fix), ("手部修复（实验）", hand_fix)):
@@ -715,7 +726,7 @@ def open_window():
         ttk.Button(line, text="随机", command=lambda: seed_text.set(""), width=6).pack(side="left")
         ttk.Button(dialog, text="完成", command=dialog.destroy, style="Generate.TButton").pack(anchor="e", pady=(12, 0))
 
-    def character_boost():
+    def character_boost(browse=False):
         import shutil
         dialog = tk.Toplevel(root, bg=surface, padx=24, pady=20)
         dialog.title("角色增强")
@@ -760,7 +771,7 @@ def open_window():
             note.configure(text="仅使用作者注明适配 Anima 的文件。导入会复制文件到本地模型目录。"
                            if files else "还没有增强包。可导入 .safetensors 文件，也可以保持关闭。")
 
-        import packs
+        import packs, catalog
 
         def select_pack(filename):
             choice.set(filename)
@@ -768,7 +779,11 @@ def open_window():
             reset_words()
 
         def reset_words(_event=None):
-            if choice.get() == "BACKGWA-Anima (Release 2).safetensors":
+            record = catalog.saved().get(choice.get())
+            if record:
+                words.set(record["keyword"])
+                note.configure(text=record["title"] + " · 已载入保存的触发词，可在下面修改。")
+            elif choice.get() == "BACKGWA-Anima (Release 2).safetensors":
                 words.set("backgwa")
                 note.configure(text="这是 BackGwa 角色专用示例，已填入关键词。画其他角色请关闭或换包。")
             elif choice.get() in packs.PACKS:
@@ -820,8 +835,13 @@ def open_window():
                     dialog.destroy()
             ttk.Button(dialog, text="没有增强包？用角色图片做参考", command=use_picture,
                        style="Studio.TButton").pack(anchor="w", pady=(6, 0))
-        ttk.Button(dialog, text="浏览增强包小铺  ›", command=lambda: packs.library(dialog, folder, select_pack),
+        aliases = {k.split(" · ")[-1]:v for k,v in character_options.items()}
+        def browse_packs():
+            packs.library(dialog, folder, select_pack, aliases, selected.split(" · ")[-1] if name and not multi.get() else "")
+        ttk.Button(dialog, text="在线搜包  /  粘贴链接导入  ›", command=browse_packs,
                    style="Studio.TButton").pack(anchor="w", pady=4)
+        if browse:
+            dialog.after_idle(browse_packs)
         menu.bind("<<ComboboxSelected>>", reset_words)
         ttk.Button(line, text="导入文件", command=import_pack).pack(side="left", padx=(6, 0))
         label(dialog, "想让效果有多明显？", bold=True).pack(anchor="w", pady=(14, 4))
@@ -864,16 +884,97 @@ def open_window():
                        style="Generate.TButton").pack(side="right")
         ttk.Button(actions, text="应用", command=apply, style="Studio.TButton").pack(side="right", padx=6)
 
+    pending = []
+    running_job = ""
+    recent = []
+    queue_caption = tk.StringVar(value="生成队列")
+
+    def update_count():
+        queue_caption.set(f"队列 · {len(pending)+1}" if running_job else "生成队列")
+
+    def queue_window():
+        panel = tk.Toplevel(root, bg=surface, padx=18, pady=16)
+        panel.title("生成队列")
+        panel.geometry("610x445")
+        label(panel, "生成队列", 16, bold=True).pack(anchor="w")
+        state = label(panel, "", color=accent, wrap=535)
+        state.pack(anchor="w", pady=6)
+        label(panel, "排队时已保存每组的提示词和参数。关闭主程序会清空等待任务。", color=muted).pack(anchor="w")
+        waiting = tk.Listbox(panel, height=7, bg="#faf5fc", fg=ink, borderwidth=0, font=(font,10),
+                             selectbackground="#a34c7c", exportselection=False)
+        waiting.pack(fill="both", expand=True, pady=7)
+        actions = tk.Frame(panel, bg=surface)
+        actions.pack(fill="x")
+        history = label(panel, "", color=muted, wrap=540)
+        history.pack(anchor="w", pady=9)
+        last = None
+        def draw():
+            nonlocal last
+            now = tuple(pending)
+            if now != last:
+                last = now
+                waiting.delete(0,"end")
+                for num,(title,_,_) in enumerate(now,1):
+                    waiting.insert("end",f"  {num}    {title}")
+            state.configure(text=("正在生成   " + running_job) if running_job else "当前没有正在生成的任务")
+            history.configure(text="\n".join(recent[-3:]))
+        def change(move):
+            if waiting.curselection() and last == tuple(pending):
+                index = waiting.curselection()[0]
+                job = pending.pop(index)
+                if move:
+                    pending.insert(0,job)
+                update_count()
+                draw()
+        ttk.Button(actions,text="优先生成",command=lambda: change(True)).pack(side="left")
+        ttk.Button(actions,text="取消选中",command=lambda: change(False)).pack(side="left",padx=4)
+        def clear():
+            if pending and messagebox.askyesno("清空等待", "取消所有排队任务？当前任务会继续。",parent=panel):
+                pending.clear()
+                update_count()
+                draw()
+        ttk.Button(actions,text="清空等待",command=clear).pack(side="right")
+        def tick():
+            draw()
+            panel.after(350,tick)
+        tick()
+
     nav = tk.Frame(header, bg=header_color)
     nav.pack(side="right", padx=5)
     for index, (caption_text, command) in enumerate((("灵感库", lambda: open_library("角色")),
                                                     ("历史图库", lambda: open_library("历史")),
-                                                    ("角色增强", character_boost), ("画质与种子", quality_settings))):
+                                                    ("增强包库", lambda: character_boost(True)),
+                                                    ("角色增强", character_boost), ("画质与种子", quality_settings),
+                                                    ("生成队列", queue_window))):
         ttk.Button(nav, text=caption_text, command=command, width=9,
+                   **({"textvariable":queue_caption} if index == 5 else {}),
                    style="Generate.TButton" if index == 0 else "Studio.TButton").grid(
-                       row=index // 2, column=index % 2, sticky="ew", padx=3, pady=1)
-    label(title, "从灵感库开始，或打开历史继续创作。", color=muted,
-          bg=header_color).pack(anchor="w", pady=(2, 0))
+                       row=index // 3, column=index % 3, sticky="ew", padx=3, pady=1)
+    def check_setup():
+        import importlib.util
+        models = INSTALL / "models"
+        checks = {
+            "快速试稿 / 局部重绘": models / "diffusion_models" / FAST_MODEL,
+            "精细插画": models / "diffusion_models" / FINE_MODEL,
+            "提示词编码": models / "text_encoders" / "qwen_3_06b_base.safetensors",
+            "图片解码": models / "vae" / "qwen_image_vae.safetensors",
+            "参考图底模": models / "diffusion_models" / REFERENCE_MODEL,
+            "参考图适配器": models / "loras" / REFERENCE_ADAPTER,
+            "参考图插件": INSTALL / "custom_nodes" / "snapref",
+            "中文翻译": TRANSLATOR,
+            "人物检测": ROOT / "detectors" / "face.onnx",
+            "手部检测": ROOT / "detectors" / "hand.onnx",
+        }
+        missing = [f"{key}   ·   {path.name}" for key,path in checks.items() if not path.exists()]
+        missing.extend("组件   ·   " + module for module in ("requests","send2trash","onnxruntime","transformers","safetensors")
+                       if importlib.util.find_spec(module) is None)
+        messagebox.showinfo("本机环境检查", f"ComfyUI   {INSTALL}\n\n" +
+            ("未找到以下文件或组件（部分功能可选）\n" + "\n".join(missing) if missing else
+             "已找到所需模型文件和可选组件。") + "\n\n此检查仅确认文件和组件是否存在。", parent=root)
+    check_link = label(title, "v1.0    /    检查本机环境  ›", color=muted, bg=header_color)
+    check_link.configure(cursor="hand2")
+    check_link.bind("<Button-1>", lambda _: check_setup())
+    check_link.pack(anchor="w", pady=(2, 0))
 
     body = tk.Frame(root, bg=background, padx=20, pady=17)
     body.pack(fill="both", expand=True)
@@ -1060,7 +1161,7 @@ def open_window():
     label(quality_title, "画质", 12, bold=True).pack(side="left")
     batch = tk.IntVar(value=1)
     stop_after = threading.Event()
-    batch_button = ttk.Button(quality_title, text="本张后停止", state="disabled", command=stop_after.set)
+    batch_button = ttk.Button(quality_title, text="停止本组", state="disabled", command=stop_after.set)
     batch_button.pack(side="right", padx=3)
     ttk.Combobox(quality_title, textvariable=batch, state="readonly", values=(1, 2, 3, 4, 6, 8),
                  width=3).pack(side="right")
@@ -1552,8 +1653,21 @@ def open_window():
         root.after(900, sync_files)
     root.after(900, sync_files)
 
+    def start_next():
+        nonlocal busy, running_job
+        running_job, total, work = pending.pop(0)
+        busy = True
+        stop_after.clear()
+        update_count()
+        run.configure(text="加入队列")
+        original_button.configure(state="disabled")
+        status.set("正在准备…")
+        progress.start(12)
+        batch_button.configure(state="normal" if total > 1 else "disabled")
+        threading.Thread(target=work, daemon=True).start()
+
     def finished(path, message):
-        nonlocal saved, busy
+        nonlocal saved, busy, running_job
         busy = False
         progress.stop()
         batch_button.configure(state="disabled")
@@ -1563,7 +1677,14 @@ def open_window():
             load_preview(path)
             view.configure(state="normal")
         status.set(message)
-        run.configure(state="normal")
+        run.configure(text="生成图片")
+        if running_job:
+            recent.append(f"{running_job[:26]}   ·   {message[:62]}")
+            del recent[:-3]
+            running_job = ""
+            update_count()
+            if pending:
+                start_next()
 
     def receive():
         nonlocal last_prompt, original_path
@@ -1591,9 +1712,6 @@ def open_window():
             root.after(100, receive)
 
     def submit(_event=None):
-        nonlocal busy
-        if busy:
-            return "break"
         prompt = entry.get("1.0", "end").strip()
         cast = []
         selected_interaction = interaction.get()
@@ -1647,7 +1765,6 @@ def open_window():
             if binding and not (INSTALL / "models" / "loras" / binding["lora"]).is_file():
                 status.set(f"角色增强包缺失：{binding['lora']}")
                 return "break"
-        original_button.configure(state="disabled")
         recipe = snapshot(prompt, seed)
         recipe["compiled"] = not cast and prompt == imported_prompt
         recipe["face_bindings"] = {person[0]: binding for person, binding in zip(cast, face_bindings)}
@@ -1661,19 +1778,11 @@ def open_window():
                        lora="" if lora.get() == "关闭" else lora.get(), strength=strength.get(),
                        trigger=trigger.get().strip() if lora.get() != "关闭" else "", repairs=repairs,
                        export_size=sizes[export.get()])
-        busy = True
-        run.configure(state="disabled")
-        status.set("正在准备…")
-        progress.start(12)
         selected_mode = mode.get()
         selected_reference = None if cast else reference
         selected_ref_mode = REFERENCE_MODES[ref_mode.get()]
         selected_preset = preset.get()
         total = batch.get()
-        stop_after.clear()
-        if total > 1:
-            batch_button.configure(state="normal")
-
         def work():
             path = None
             completed = 0
@@ -1710,8 +1819,14 @@ def open_window():
                 message += f" · {missing_records} 张未写入设置"
             events.put(("finished", (path, message)))
 
-        threading.Thread(target=work, daemon=True).start()
-        root.after(100, receive)
+        summary = " / ".join(person[0] for person in cast) or " ".join(prompt.split())
+        pending.append((f"{total} 张 · {selected_mode} · {summary[:44]}", total, work))
+        if busy:
+            update_count()
+            status.set(f"已加入队列，前面有 {len(pending)} 组任务。")
+        else:
+            start_next()
+            root.after(100, receive)
         return "break"
 
     run = ttk.Button(buttons, text="生成图片", command=submit, style="Generate.TButton", width=0)
@@ -1721,6 +1836,11 @@ def open_window():
     view = ttk.Button(buttons, text="打开图片", state="disabled", command=show_image, style="Studio.TButton", width=0)
     view.pack(side="left", padx=(0, 5))
     ttk.Button(buttons, text="打开目录", command=show_folder, style="Studio.TButton", width=0).pack(side="left")
+    def exit_app():
+        if busy and not messagebox.askyesno("退出创作", "仍有生成任务。退出会丢失排队任务，当前图片可能无法记录设置。确定退出？", parent=root):
+            return
+        root.destroy()
+    root.protocol("WM_DELETE_WINDOW", exit_app)
     root.bind("<Control-Return>", submit)
     entry.focus_set()
     root.mainloop()

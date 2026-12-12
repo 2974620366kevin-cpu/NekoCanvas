@@ -1,12 +1,13 @@
-"""Optional Anima packs. Network access only on explicit installation."""
-from hashlib import sha256
+"""Optional Anima packs. Online catalog and offline presets."""
 from pathlib import Path
 from queue import Queue, Empty
-from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Thread, Event
 from urllib.parse import quote
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, simpledialog, filedialog
+import catalog
+from catalog import verify
+import webbrowser
 
 PACKS = {
     "zzz_style_anima_r16.safetensors": (
@@ -24,86 +25,248 @@ PACKS = {
 }
 
 
-def verify(path, size, digest):
-    with path.open("rb") as stream:
-        checksum = sha256()
-        for block in iter(lambda: stream.read(1024*1024), b""):
-            checksum.update(block)
-        if path.stat().st_size != size or checksum.hexdigest() != digest:
-            raise ValueError("文件校验失败。已有同名文件时请先核对，程序不会覆盖它。")
+def featured():
+    return [catalog.Pack(title, name, f"{catalog.HF}/{repo}",
+                         f"{catalog.HF}/{repo}/resolve/{rev}/{quote(name)}", digest, size,
+                         (word,) if word else (), "精选")
+            for name, (title, word, repo, rev, size, digest) in PACKS.items()]
 
 
 def install(folder, name, report):
-    import requests
-    _, _, repo, revision, size, digest = PACKS[name]
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / name
-    if target.exists():
-        verify(target, size, digest)
-        return
-    url = f"https://huggingface.co/{repo}/resolve/{revision}/{quote(name)}"
-    with TemporaryDirectory(dir=folder) as temp:
-        part = Path(temp) / "download.part"
-        with requests.get(url, stream=True, timeout=(12, 45)) as response, part.open("wb") as stream:
-            response.raise_for_status()
-            for block in response.iter_content(1024 * 512):
-                stream.write(block)
-                if stream.tell() > size:
-                    raise ValueError("文件大小不符合预期。")
-                report(f"正在下载  {stream.tell()*100//size}%")
-        verify(part, size, digest)
-        part.rename(target)  # Windows refuses existing targets
+    pack = next(item for item in featured() if item.name == name)
+    catalog.install(folder, pack, report, Event())
 
 
-def library(parent, folder, apply):
-    win = tk.Toplevel(parent, padx=20, pady=18, bg="white")
-    win.title("增强包小铺")
+def lookup(text, aliases):
+    query = aliases.get(text.strip(), text.strip())
+    results = catalog.search(query)
+    if not results and "://" not in query and len(query.split()) > 1:
+        query = query.split()[-1]
+        results = catalog.search(query)
+    return query, results
+
+
+def library(parent, folder, apply, aliases=None, initial=""):
+    win = tk.Toplevel(parent, padx=18, pady=16, bg="#faf7fc")
+    win.title("NekoCanvas   /   增强包库")
     win.transient(parent)
+    win.geometry(f"{min(860,win.winfo_screenwidth()-80)}x{min(640,win.winfo_screenheight()-100)}")
+    win.minsize(660, 470)
     win.grab_set()
+    aliases = aliases or {}
+    cancel = Event()
+    token = ""
+    running = False
+    records = []
+    query = tk.StringVar(value=initial)
+    status = tk.StringVar()
+    keyword = tk.StringVar()
+    detail = tk.StringVar()
+    source = tk.StringVar()
+    def row():
+        frame = tk.Frame(win, bg="#faf7fc")
+        frame.pack(fill="x", pady=4)
+        return frame
     def close():
+        nonlocal token
+        token = ""
+        cancel.set()
         win.destroy()
         parent.grab_set()
     win.protocol("WM_DELETE_WINDOW", close)
-    tk.Label(win, text="选择你想改变的效果", bg="white", fg="#523d64",
-             font=("Microsoft YaHei UI", 14, "bold")).pack(anchor="w")
-    tk.Label(win, text="画风包影响整幅画。角色包只用于指定人物。", bg="white").pack(anchor="w", pady=6)
-    status = tk.StringVar(value="仅点下载时连接 Hugging Face。选好后回到上一页确认。")
-    buttons = []
-    def select(name):
+    win.bind("<Escape>", lambda _: close())
+    def authorize():
+        nonlocal token
+        value = simpledialog.askstring("Civitai 临时授权",
+            "需要登录时填写 Civitai API Key。仅本窗口有效，留空可清除。\n只会发送给 Civitai 下载接口。", show="•", parent=win)
+        if value is not None:
+            token = value.strip()
+            auth.configure(text="更新授权" if token else "临时授权")
+            status.set("已临时填写，请重新点击下载。" if token else "已清除授权。")
+    header = row()
+    tk.Label(header, text="增强包库", font=("Microsoft YaHei UI", 17, "bold"),
+             bg="#faf7fc", fg="#452e58").pack(side="left")
+    tk.Label(header, text="   ANIMA   /   角色与画风", bg="#faf7fc", fg="#99617f").pack(side="left")
+    auth = ttk.Button(header, text="临时授权", command=authorize)
+    auth.pack(side="right")
+    ttk.Button(header, text="导入已下载文件", command=lambda: select(True)).pack(side="right", padx=6)
+    line = row()
+    entry = ttk.Entry(line, textvariable=query, font=("Microsoft YaHei UI", 11))
+    entry.pack(side="left", fill="x", expand=True, ipady=5)
+    search_btn = ttk.Button(line, text="在线搜索", command=lambda: search(), style="Generate.TButton")
+    search_btn.pack(side="right", padx=(8, 0))
+    entry.bind("<Return>", lambda _: search())
+    nav = row()
+    def local():
+        entries = catalog.saved()
+        known = {p.name:p for p in featured()}
+        items = []
+        for path in sorted(folder.rglob("*.safetensors")):
+            if path.is_symlink() or "snapref" in path.name.lower():
+                continue
+            key = str(path.relative_to(folder))
+            info = entries.get(key, {})
+            if key in known and not info:
+                items.append(known[key])
+            else:
+                items.append(catalog.Pack(info.get("title",path.stem), key, info.get("source",""),
+                       "", info.get("digest",""), path.stat().st_size, (info.get("keyword",""),), "本机"))
+        show("本机", items)
+    home = ttk.Button(nav, text="精选", command=lambda: show("精选", featured()))
+    home.pack(side="left")
+    installed = ttk.Button(nav, text="已安装", command=local)
+    installed.pack(side="left", padx=5)
+    tk.Label(nav, text="输入角色名搜 Civitai，或粘贴 Civitai / Hugging Face 链接",
+             fg="#705f7b", bg="#faf7fc").pack(side="left", padx=5)
+    foot = tk.Frame(win, bg="#faf7fc")
+    foot.pack(side="bottom", fill="x")
+    tk.Label(foot, textvariable=detail, anchor="w", bg="#faf7fc", fg="#50375c",
+             font=("Microsoft YaHei UI", 10, "bold")).pack(fill="x", pady=(8, 2))
+    words = tk.Frame(foot, bg="#faf7fc")
+    words.pack(fill="x", pady=4)
+    tk.Label(words, text="触发词", bg="#faf7fc", fg="#705f7b").pack(side="left")
+    triggers = ttk.Combobox(words, textvariable=keyword)
+    triggers.pack(side="left", fill="x", expand=True, padx=8)
+    def visit():
+        url = source.get()
+        if url.startswith((catalog.CIV+"/models/", catalog.HF+"/")):
+            webbrowser.open(url)
+    original = ttk.Button(words, text="作者页面", command=visit)
+    original.pack(side="right")
+    bar = ttk.Progressbar(foot, maximum=100, style="Studio.Horizontal.TProgressbar")
+    bar.pack(fill="x", pady=6)
+    commands = tk.Frame(foot, bg="#faf7fc")
+    commands.pack(fill="x")
+    use = ttk.Button(commands, text="下载并选用", style="Generate.TButton", command=lambda: select())
+    use.pack(side="right")
+    stop = ttk.Button(commands, text="取消", command=cancel.set, state="disabled")
+    stop.pack(side="right", padx=5)
+    tk.Label(commands, textvariable=status, bg="#faf7fc", fg="#874769", anchor="w",
+             justify="left", wraplength=435).pack(side="left", fill="x", expand=True)
+    area = tk.Frame(win, bg="white")
+    area.pack(fill="both", expand=True, pady=5)
+    tree = ttk.Treeview(area, columns=("title","version","size","state"), show="headings", selectmode="browse")
+    for key, title, width in (("title","名称",355),("version","版本 / 文件",220),("size","大小",86),("state","状态",85)):
+        tree.heading(key,text=title)
+        tree.column(key,width=width,minwidth=60,stretch=key in ("title","version"))
+    scroll = ttk.Scrollbar(area, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right",fill="y")
+    tree.pack(fill="both",expand=True)
+    tree.tag_configure("odd",background="#f5eff9")
+    def current():
+        return records[int(tree.selection()[0])] if tree.selection() else None
+    def changed(_=None):
+        pack = current()
+        if running or not pack:
+            return
+        source.set(pack.source)
+        detail.set(pack.name)
+        original.configure(state="normal" if pack.source else "disabled")
+        options = pack.words or ((PACKS[pack.name][1],) if pack.name in PACKS else ())
+        triggers.configure(values=options)
+        keyword.set(options[0] if options else "")
+        use.configure(text="选用" if (folder/pack.name).exists() else "下载并选用", state="normal")
+    tree.bind("<<TreeviewSelect>>", changed)
+    for event in ("<Button-1>", "<KeyPress>"):
+        tree.bind(event, lambda _: "break" if running else None)
+    def show(label, items):
+        records[:] = items
+        tree.delete(*tree.get_children())
+        detail.set("")
+        keyword.set("")
+        triggers.configure(values=())
+        original.configure(state="disabled")
+        use.configure(state="disabled")
+        for i, pack in enumerate(items):
+            tree.insert("", "end", iid=str(i), values=(pack.title, pack.version,
+                        f"{pack.size/1048576:.1f} MB", "本机已有" if (folder/pack.name).is_file() else "未安装"),
+                        tags=("odd" if i%2 else "even",))
+        if items:
+            tree.selection_set("0")
+            changed()
+        status.set(f"{label or '热门'} · {len(items)} 项。请核对作者说明与触发词。" if items else
+                   "没有符合条件的包。试试英文短名、作者链接或导入本地文件。")
+    def background(job, done):
+        nonlocal running
+        if running:
+            return
+        running = True
+        cancel.clear()
         events = Queue()
-        for button in buttons:
-            button.configure(state="disabled")
-        status.set("准备中…")
+        for w in (home, installed, search_btn, use, entry, triggers, auth):
+            w.configure(state="disabled")
+        stop.configure(state="normal")
+        bar["value"] = 0
         def worker():
             try:
-                install(folder, name, events.put)
-                events.put(True)
+                events.put((True, job(events.put)))
             except Exception as error:
-                events.put(error)
+                events.put((False,error))
         def poll():
+            nonlocal running
             try:
                 while True:
                     item = events.get_nowait()
-                    if item is True:
-                        close()
-                        apply(name)
-                        return
-                    if isinstance(item, Exception):
-                        status.set(str(item) if isinstance(item, ValueError) else "安装失败，请检查网络和磁盘空间，或手动导入。")
-                        for button in buttons:
-                            button.configure(state="normal")
-                        return
-                    status.set(item)
+                    if isinstance(item,int):
+                        bar["value"] = item
+                        status.set(f"正在下载  {item}%" if item < 99 else "正在校验文件…")
+                        continue
+                    running = False
+                    for w in (home, installed, search_btn, entry, triggers, auth):
+                        w.configure(state="normal")
+                    stop.configure(state="disabled")
+                    use.configure(state="normal" if current() else "disabled")
+                    bar["value"] = 0
+                    if cancel.is_set():
+                        status.set("已取消。")
+                    elif item[0]:
+                        done(item[1])
+                    else:
+                        status.set(catalog.explain(item[1]))
+                    return
             except Empty:
-                win.after(100, poll)
+                win.after(100,poll)
         Thread(target=worker, daemon=True).start()
         poll()
-    for name, (title, _, repo, _, size, _) in PACKS.items():
-        row = tk.Frame(win, bg="#faf4fc", padx=12, pady=9)
-        row.pack(fill="x", pady=4)
-        tk.Label(row, text=f"{title}   ·   {size/1e6:.0f} MB", bg="#faf4fc", fg="#503854").pack(side="left")
-        button = ttk.Button(row, text="校验并选用" if (folder/name).exists() else "下载并选用",
-                            command=lambda n=name: select(n))
-        button.pack(side="right", padx=(25, 0))
-        buttons.append(button)
-    tk.Label(win, textvariable=status, bg="white", wraplength=390, fg="#934c78").pack(pady=8)
+    def search():
+        if running:
+            return
+        text = query.get().strip()
+        status.set("正在查找 Anima 增强包…")
+        def display(result):
+            label, items = result
+            show("链接导入" if "://" in label else label, items)
+        background(lambda _: lookup(text,aliases), display)
+    def select(manual=False):
+        pack = current()
+        value = keyword.get().strip()
+        if not pack or running:
+            return
+        local_file = None
+        if manual:
+            if not pack.url:
+                status.set("请先在在线结果中选中对应的版本。本地其他文件可从「角色增强」导入。")
+                return
+            path = filedialog.askopenfilename(parent=win, title="选择与当前版本校验值相同的文件",
+                                              filetypes=[("增强包", "*.safetensors")])
+            if not path:
+                return
+            local_file = Path(path)
+        status.set("正在准备并核对文件…")
+        def job(report):
+            if pack.url:
+                catalog.install(folder,pack,report,cancel,token,local_file)
+            else:
+                if pack.digest:
+                    verify(folder/pack.name,pack.size,pack.digest)
+                catalog.check_weights(folder/pack.name)
+            if not cancel.is_set():
+                catalog.remember(pack,value)
+        def done(_):
+            close()
+            apply(pack.name)
+        background(job,done)
+    show("精选", featured())
+    entry.focus_set()
+    entry.selection_range(0,"end")
