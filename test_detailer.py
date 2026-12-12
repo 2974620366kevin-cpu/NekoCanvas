@@ -16,3 +16,14 @@ class DetailGraphTest(unittest.TestCase):
         self.assertIn("right character", graph["123"]["inputs"]["text"])
         self.assertEqual(graph["130"]["inputs"]["image"], ["129", 0])
         self.assertEqual(graph["9"]["inputs"]["images"], ["139", 0])
+
+    def test_repaint_has_independent_prompt_and_soft_edges(self):
+        graph = {"7": {"inputs": {"model": ["1", 0], "cfg": 1}}, "9": {"inputs": {}}}
+        local_pass(graph, Image.new("RGB", (640, 800)), [("manual", (400, 250, 240))],
+                   ["ignored"], 12, (), repaint=("a red scarf", .42))
+        self.assertEqual(graph["113"]["inputs"]["text"], "a red scarf")
+        self.assertEqual(graph["114"]["inputs"]["denoise"], .42)
+        self.assertEqual(graph["118"]["inputs"]["left"], 30)
+        self.assertEqual(graph["119"]["inputs"]["destination"], ["100", 0])
+        self.assertEqual(graph["119"]["inputs"]["x"], 280)
+        self.assertEqual(graph["9"]["inputs"]["filename_prefix"], "NekoCanvas_Edit")

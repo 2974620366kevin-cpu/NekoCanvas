@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import packs
 import studio
+import retouch
 from anima_prompt import tidy_prompt
 
 
@@ -35,3 +36,11 @@ class StudioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 packs.install(p.parent, p.name, print)
             self.assertEqual(p.read_bytes(), b"hello")
+
+    def test_square_stays_inside_picture(self):
+        for x, y, side in [(-5, 100, 99), (1000, 1000, 16), (1, 2, 1000)]:
+            cx, cy, edge = retouch.square(640, 481, x, y, side)
+            self.assertGreaterEqual(cx-edge//2, 0)
+            self.assertGreaterEqual(cy-edge//2, 0)
+            self.assertLessEqual(cx-edge//2+edge, 640)
+            self.assertLessEqual(cy-edge//2+edge, 481)

@@ -40,7 +40,7 @@ def detect(image, kind, limit):
     return sorted(boxes)
 
 
-def local_pass(graph, image, detections, descriptions, seed, bindings):
+def local_pass(graph, image, detections, descriptions, seed, bindings, *, repaint=None):
     """Repaint independent crops, then feather them onto the intact base."""
     current = ["100", 0]
     for index, (kind, (cx, cy, side)) in enumerate(detections):
@@ -50,7 +50,9 @@ def local_pass(graph, image, detections, descriptions, seed, bindings):
         face = kind == "face"
         text = ("anime face, detailed irises and eyelashes, " + descriptions[slot] if face else
                 "anime hand, five distinct fingers, natural thumb, clean contours, accurate finger joints")
-        if not face:
+        if repaint:
+            text = repaint[0]
+        elif not face:
             for gesture in ("peace sign", "waving", "friendly wave", "holding a folding fan"):
                 if gesture in descriptions[slot].lower():
                     text += ", " + gesture
@@ -78,14 +80,14 @@ def local_pass(graph, image, detections, descriptions, seed, bindings):
         condition = node(3, "CLIPTextEncode", clip=["2", 0], text=text)
         sample = node(4, "KSampler", model=model, positive=condition,
                       negative=["5", 0], latent_image=latent, seed=(seed + index) % 2**64,
-                      steps=10, cfg=graph["7"]["inputs"]["cfg"], sampler_name="euler",
-                      scheduler="simple", denoise=0.22 if face else 0.43)
+                      steps=16 if repaint else 10, cfg=graph["7"]["inputs"]["cfg"], sampler_name="euler",
+                      scheduler="simple", denoise=repaint[1] if repaint else 0.22 if face else 0.43)
         decoded = node(5, "VAEDecode", samples=sample, vae=["3", 0])
         patch = node(6, "ImageScale", image=decoded, upscale_method="lanczos", crop="disabled",
                      width=side, height=side)
         mask = node(7, "SolidMask", value=1.0, width=side, height=side)
-        edge = side // 4
+        edge = side // (8 if repaint else 4)
         soft = node(8, "FeatherMask", mask=mask, left=edge, right=edge, top=edge, bottom=edge)
         current = node(9, "ImageCompositeMasked", destination=current, source=patch, mask=soft,
                        x=x, y=y, resize_source=False)
-    graph["9"]["inputs"].update(images=current, filename_prefix="NekoCanvas_Detail")
+    graph["9"]["inputs"].update(images=current, filename_prefix="NekoCanvas_Edit" if repaint else "NekoCanvas_Detail")

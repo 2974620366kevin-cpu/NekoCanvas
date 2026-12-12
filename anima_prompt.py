@@ -17,6 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from quality import refine, regional_guidance
 import studio
+import retouch
 
 from anima_presets import (
     ACTIONS, ANIME_CHARACTERS, ANIME_SERIES, DEFAULT_HOSIERY, EXPRESSIONS, EXTRA_CHARACTERS, FACIAL_DETAILS,
@@ -40,6 +41,7 @@ FAST_MODEL = "anima-turbo-v1.1.safetensors"
 FINE_MODEL = "anima-aesthetic-v1.1.safetensors"
 REFERENCE_MODEL = "anima-base-v1.0.safetensors"
 REFERENCE_ADAPTER = "snapref_v2s_pre1_fp8.safetensors"
+FIDELITY = {"自由发挥": 0.45, "均衡": 0.8, "紧跟参考": 1.0}
 REFERENCE_MODES = {"角色": "char", "角色和画风": "cs", "仅画风": "style"}
 POSITIVE_DEFAULT = (
     "masterpiece, best quality, score_9, score_8, score_7, year 2025, newest, highres, "
@@ -444,7 +446,7 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
 def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
              preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
              regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
-             face_bindings=(), on_original=None, compiled=False):
+             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
     if not (INSTALL / "models" / "diffusion_models" / model).is_file():
@@ -455,6 +457,8 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     regions = [] if (regional or repairs) and cast else None
     if cast:
         positive = group_prompt(prompt, cast, interaction, mode, report, preset, regions)
+    elif patch:
+        positive = translate_caption(prompt, report)
     elif compiled:
         positive = prompt
     else:
@@ -504,6 +508,21 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
             "model": ["1", 0], "lora_name": lora, "strength_model": strength,
         }}
         workflow["7"]["inputs"]["model"] = ["14", 0]
+    if patch:
+        from detailer import local_pass
+        import shutil
+        from PIL import Image
+        path, box, amount = patch
+        report("正在重绘选中区域，原图将保留…")
+        with TemporaryDirectory(prefix="edit-", dir=REFERENCE_INPUT) as directory:
+            source = Path(directory) / "base.png"
+            shutil.copyfile(path, source)
+            workflow["100"] = {"class_type": "LoadImage", "inputs": {
+                "image": source.relative_to(REFERENCE_INPUT).as_posix()}}
+            with Image.open(source) as base:
+                local_pass(workflow, base, [("manual", box)], [positive],
+                           workflow["7"]["inputs"]["seed"], (), repaint=(positive, amount))
+            return run_workflow(workflow)
     if export_size:
         workflow["15"] = {"class_type": "ImageScale", "inputs": {
             "image": ["8", 0], "upscale_method": "lanczos", "crop": "disabled",
@@ -522,6 +541,10 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         image_path = Path(directory) / "reference.png"
         with Image.open(reference) as image:
             image = ImageOps.exif_transpose(image)
+            if focus:
+                cx, cy, side = retouch.square(*image.size, *focus)
+                x, y = cx - side//2, cy - side//2
+                image = image.crop((x, y, x+side, y+side))
             image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
             image.convert("RGB").save(image_path)
         workflow["10"] = {"class_type": "LoadImage", "inputs": {
@@ -530,7 +553,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         workflow["11"] = {"class_type": "SnapRef", "inputs": {
             "model": ["1", 0], "clip": ["2", 0], "vae": ["3", 0], "image": ["10", 0],
             "adapter": REFERENCE_ADAPTER, "mode": reference_mode, "ref_in_uncond": False,
-            "ref_megapixels": 0.55, "fidelity": 0.8,
+            "ref_megapixels": 0.55, "fidelity": fidelity,
         }}
         workflow["7"]["inputs"]["model"] = ["11", 0]
         workflow["9"]["inputs"]["filename_prefix"] = "NekoCanvas_Ref"
@@ -596,7 +619,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v0.8")
+    root.title("NekoCanvas · v0.9")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
@@ -788,8 +811,8 @@ def open_window():
                 filename = filedialog.askopenfilename(parent=dialog, title="选择一张角色清晰的图片",
                                                       filetypes=[("图片", "*.png *.jpg *.jpeg *.webp")])
                 if filename:
-                    nonlocal reference
-                    reference = Path(filename)
+                    if not use_reference(Path(filename)):
+                        return
                     ref_mode.set("角色")
                     lora.set("关闭")
                     trigger.set("")
@@ -827,8 +850,7 @@ def open_window():
             if choice.get() != "关闭" and reference and not multi.get():
                 if not messagebox.askyesno("切换增强方式", "使用增强包需要移除当前参考图，是否切换？", parent=dialog):
                     return
-                reference = None
-                update_reference()
+                clear_reference()
             lora.set(choice.get())
             strength.set(amount.get())
             trigger.set(words.get().strip() if choice.get() != "关闭" else "")
@@ -946,6 +968,8 @@ def open_window():
     entry.configure(yscrollcommand=scroll.set)
 
     reference = None
+    focus_box = None
+    fidelity = tk.StringVar(value="均衡")
     ref_mode = tk.StringVar(value="角色")
     ref_name = tk.StringVar(value="未选择")
     ref_details = tk.StringVar(value="直接写人物、服装和场景。")
@@ -957,6 +981,9 @@ def open_window():
     reference_controls.pack(fill="x")
 
     def update_reference():
+        crop_button.configure(state="normal" if reference else "disabled",
+                              text="已框选" if focus_box else "框选")
+        fidelity_box.configure(state="readonly" if reference else "disabled")
         reference_type.configure(state="readonly" if reference else "disabled")
         remove_reference.configure(state="normal" if reference else "disabled")
         name = reference.name if reference else ""
@@ -965,35 +992,58 @@ def open_window():
         fine_details.set(("Anima Base + SnapRef" if reference else "Anima Aesthetic v1.1") + "  ·  960 × 1440")
         if reference:
             ref_details.set(
-                "参考模式使用 Anima Base + SnapRef。"
+                ref_name.get() + " · " + ("仅使用框内区域。" if focus_box else "可框选单个人物。")
                 + ("请在提示词里写角色和场景。" if ref_mode.get() == "仅画风" else "可直接描述新服装、动作和背景。")
             )
         else:
             ref_details.set("直接写人物、服装和场景。")
 
+    def use_reference(path):
+        nonlocal reference, focus_box
+        if multi.get():
+            messagebox.showinfo("参考图", "请先关闭多人合绘，再选参考图。", parent=root)
+            return False
+        if not path.is_file():
+            return False
+        if lora.get() != "关闭":
+            if not messagebox.askyesno("切换增强方式", "使用参考图会关闭角色增强包，是否继续？", parent=root):
+                return False
+            lora.set("关闭")
+            trigger.set("")
+        reference, focus_box = path, None
+        update_reference()
+        return True
+
     def select_reference():
-        nonlocal reference
         filename = filedialog.askopenfilename(parent=root, title="选择参考图",
                                               filetypes=[("图片", "*.png *.jpg *.jpeg *.webp")])
         if filename:
-            if lora.get() != "关闭":
-                if not messagebox.askyesno("切换增强方式", "使用参考图会暂时关闭角色增强包，是否继续？", parent=root):
-                    return
-                lora.set("关闭")
-                trigger.set("")
-            reference = Path(filename)
-            update_reference()
+            use_reference(Path(filename))
 
     def clear_reference():
-        nonlocal reference
-        reference = None
+        nonlocal reference, focus_box
+        reference, focus_box = None, None
         update_reference()
+
+    def crop_reference():
+        def set_box(box):
+            nonlocal focus_box
+            focus_box = box
+            update_reference()
+        if reference and reference.is_file():
+            try:
+                retouch.editor(root, reference, None, set_box, focus=True, initial=focus_box)
+            except OSError:
+                messagebox.showerror("无法打开参考图", "请重新选择可读取的图片。", parent=root)
 
     ttk.Button(reference_controls, text="选择图片…", command=select_reference,
                style="Studio.TButton").pack(side="left")
     reference_type = ttk.Combobox(reference_controls, textvariable=ref_mode, values=list(REFERENCE_MODES),
-                                  width=13, state="disabled")
+                                  width=10, state="disabled")
     reference_type.pack(side="left", padx=7)
+    fidelity_box = ttk.Combobox(reference_controls, textvariable=fidelity, values=list(FIDELITY),
+                                width=8, state="disabled")
+    fidelity_box.pack(side="left", padx=(0, 5))
     reference_type.bind("<<ComboboxSelected>>", lambda _: update_reference())
     remove_reference = ttk.Button(reference_controls, text="移除", command=clear_reference,
                                   state="disabled", style="Studio.TButton")
@@ -1001,9 +1051,8 @@ def open_window():
     reference_info = label(editor, "", color=muted, wrap=425)
     reference_info.configure(textvariable=ref_details)
     reference_info.pack(anchor="w", pady=(2, 0))
-    file_info = label(reference_controls, "", color=muted)
-    file_info.configure(textvariable=ref_name)
-    file_info.pack(side="left", padx=5)
+    crop_button = ttk.Button(reference_controls, text="框选", state="disabled", width=6, command=crop_reference)
+    crop_button.pack(side="left", padx=3)
 
     mode = tk.StringVar(value=FINE if (INSTALL / "models" / "diffusion_models" / FINE_MODEL).is_file() else FAST)
     quality_title = tk.Frame(editor, bg=surface)
@@ -1320,7 +1369,7 @@ def open_window():
 
     root.bind("<Configure>", resize_preview)
     for canvas in (preview, compact):
-        canvas.bind("<Button-1>", lambda _: studio.viewer(root, preview_path, restore_recipe) if preview_path else None)
+        canvas.bind("<Button-1>", lambda _: studio.viewer(root, preview_path, restore_recipe, (edit_image, use_reference)) if preview_path else None)
 
     pickers = {"角色": character_picker, "服装": outfit_picker, "场景": scene_picker,
                "画风": style_picker, "袜装": hosiery_picker, "动作": action_picker,
@@ -1329,9 +1378,32 @@ def open_window():
                 "袜装": HOSIERY, "动作": ACTIONS, "表情": EXPRESSIONS, "面部细节": FACIAL_DETAILS}
     variables = {"mode": mode, "preset": preset, "regional": regional, "enhance": enhance,
                  "face": face_fix, "hand": hand_fix, "export": export, "lora": lora,
-                 "strength": strength, "trigger": trigger, "ref_mode": ref_mode}
+                 "strength": strength, "trigger": trigger, "ref_mode": ref_mode, "fidelity": fidelity}
     imported_prompt = None
     restored_faces = {}
+
+    def edit_image(path, previous=None):
+        if busy:
+            messagebox.showinfo("局部重绘", "请等待当前生成结束。", parent=root)
+            return
+        def run_edit(source, prompt, box, amount, report):
+            seed = random.randrange(2**48)
+            result = generate(prompt, report, mode=FAST, seed=seed, patch=(source, box, amount))
+            studio.write_json(studio.recipe_path(result), {
+                "original": source.name, "edit": True, "prompt": prompt,
+                "seed": seed, "box": box, "amount": amount, "image_stamp": result.stat().st_mtime_ns})
+            return result
+        def complete(result):
+            nonlocal original_path, last_prompt
+            original_path = path
+            original_button.configure(state="normal")
+            last_prompt = None
+            prompt_view.configure(state="disabled")
+            finished(result, "重绘已另存，可在大图中对比原图。")
+        try:
+            retouch.editor(root, path, run_edit, complete, initial=(previous or {}).get("box"), previous=previous)
+        except OSError:
+            messagebox.showerror("无法重绘", "无法读取图片，请重新选择。", parent=root)
 
     def open_library(initial):
         def choose(category, choice):
@@ -1349,17 +1421,18 @@ def open_window():
             box.set(choice)
             box.event_generate("<<ComboboxSelected>>")
             return True
-        studio.browse(root, OUTPUT, catalogs, choose, restore_recipe, initial)
+        studio.browse(root, OUTPUT, catalogs, choose, restore_recipe, initial, (edit_image, use_reference))
 
     def snapshot(prompt, seed):
         return {"prompt": prompt, "seed": seed, "multi": multi.get(), "interaction": interaction.get(),
                 "cast": [[box.get() for box in row] for row in cast_rows[:count.get()]] if multi.get() else [],
+                "focus": focus_box if reference and not multi.get() else None,
                 "reference": str(reference) if reference and not multi.get() else "",
                 "choices": {key: box.get() for key, box in pickers.items()},
                 "fragments": inserted.copy(), "settings": {key: var.get() for key, var in variables.items()}}
 
     def restore_recipe(path, recipe, old_prompt, old_seed):
-        nonlocal reference, saved, imported_prompt, restored_faces, original_path, last_prompt
+        nonlocal reference, focus_box, saved, imported_prompt, restored_faces, original_path, last_prompt
         if busy:
             status.set("生成结束后即可复用历史设置。")
             return False
@@ -1395,9 +1468,11 @@ def open_window():
         entry.insert("1.0", recipe.get("prompt", old_prompt))
         entry.edit_reset()
         seed_text.set(str(recipe.get("seed", old_seed)) if recipe or old_seed is not None else "")
+        fidelity.set("均衡")
         for key, value in recipe.get("settings", {}).items():
             if key in variables:
                 variables[key].set(value)
+        focus_box = recipe.get("focus")
         reference = Path(recipe["reference"]) if recipe.get("reference") else None
         missing = reference and not reference.is_file()
         if missing:
@@ -1581,7 +1656,7 @@ def open_window():
             recipe["original"] = path.name
             events.put(("original", path))
 
-        options = dict(seed=seed, regional=regional.get(), enhance=enhance.get(), compiled=recipe["compiled"],
+        options = dict(seed=seed, focus=focus_box, fidelity=FIDELITY.get(fidelity.get(), 0.8), regional=regional.get(), enhance=enhance.get(), compiled=recipe["compiled"],
                        face_bindings=face_bindings, on_original=remember_original,
                        lora="" if lora.get() == "关闭" else lora.get(), strength=strength.get(),
                        trigger=trigger.get().strip() if lora.get() != "关闭" else "", repairs=repairs,

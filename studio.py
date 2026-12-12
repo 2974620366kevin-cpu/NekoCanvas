@@ -1,5 +1,6 @@
 """Local image library, recipe storage and preset browser."""
 import json
+import retouch
 from functools import lru_cache
 from pathlib import Path
 import tkinter as tk
@@ -98,7 +99,7 @@ def thumbnail(path, size):
         return None
 
 
-def viewer(parent, path, restore=None):
+def viewer(parent, path, restore=None, tools=None):
     if not path.is_file():
         return
     win = tk.Toplevel(parent, bg=PAPER)
@@ -124,7 +125,25 @@ def viewer(parent, path, restore=None):
         else:
             win.after(850, watch)
     win.after(850, watch)
-    if restore and (recipe or prompt):
+    actions = tk.Frame(win, bg=PAPER, padx=12)
+    actions.pack(side="bottom", fill="x")
+    original = path.parent / Path(recipe["original"]).name if recipe.get("original") else None
+    if tools:
+        edit, use_ref = tools
+        def reference():
+            if use_ref(path):
+                win.destroy()
+                if isinstance(parent, tk.Toplevel):
+                    parent.destroy()
+        ttk.Button(actions, text="局部重绘", command=lambda: edit(path),
+                   style="Generate.TButton").pack(side="left", padx=3)
+        if recipe.get("edit") and original and original.is_file():
+            ttk.Button(actions, text="从原图重试", command=lambda: edit(original, recipe)).pack(side="left", padx=3)
+        ttk.Button(actions, text="用作参考", command=reference).pack(side="left", padx=3)
+    if original and original.is_file():
+        ttk.Button(actions, text="对比原图", command=lambda: retouch.compare(win, path, original)).pack(side="left", padx=3)
+    ttk.Button(actions, text="选图对比…", command=lambda: retouch.compare(win, path)).pack(side="left", padx=3)
+    if restore and (recipe or prompt) and not recipe.get("edit"):
         def apply():
             if restore(path, recipe, prompt, seed):
                 win.destroy()
@@ -146,7 +165,7 @@ def viewer(parent, path, restore=None):
     win.bind("<Escape>", lambda _: win.destroy())
 
 
-def browse(parent, folder, catalogs, choose, restore, initial):
+def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
     win = tk.Toplevel(parent, bg=PAPER, padx=18, pady=16)
     win.title("NekoCanvas  ·  灵感库")
     win.geometry(f"900x{min(690, win.winfo_screenheight()-110)}")
@@ -214,7 +233,7 @@ def browse(parent, folder, catalogs, choose, restore, initial):
                     win.after_idle(win.destroy)
                     return True
                 return False
-            viewer(win, value, recover)
+            viewer(win, value, recover, tools)
         elif choose(category.get(), name):
             win.destroy()
 
@@ -266,7 +285,8 @@ def browse(parent, folder, catalogs, choose, restore, initial):
                       font=("Segoe UI", 14), command=lambda k=key: favorite(k)).pack(side="right")
             title = name.removesuffix(".png") if history else name.split(" · ")[-1]
             if history:
-                title = title.replace("NekoCanvas_Detail_", "细化 ").replace("NekoCanvas_", "画作 ").rstrip("_")
+                title = (title.replace("NekoCanvas_Detail_", "细化 ").replace("NekoCanvas_Edit_", "重绘 ")
+                         .replace("NekoCanvas_Ref_", "参考 ").replace("NekoCanvas_", "画作 ").rstrip("_"))
             command = lambda n=name, v=value: use(n, v)
             tk.Button(line, text=title, wraplength=95, bg="white", fg=INK, relief="flat",
                       font=("Microsoft YaHei UI", 9, "bold"), command=command).pack(side="left")
