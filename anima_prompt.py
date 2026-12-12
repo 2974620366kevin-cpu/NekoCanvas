@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from quality import refine, regional_guidance
+import studio
 
 from anima_presets import (
     ACTIONS, ANIME_CHARACTERS, ANIME_SERIES, DEFAULT_HOSIERY, EXPRESSIONS, EXTRA_CHARACTERS, FACIAL_DETAILS,
@@ -415,7 +416,7 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
 def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
              preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
              regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
-             face_bindings=(), on_original=None):
+             face_bindings=(), on_original=None, compiled=False):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
     if not (INSTALL / "models" / "diffusion_models" / model).is_file():
@@ -424,8 +425,12 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         raise RuntimeError(f"参考图模型尚未就绪：{REFERENCE_ADAPTER}")
     active_reference = reference_mode if reference else None
     regions = [] if (regional or repairs) and cast else None
-    positive = (group_prompt(prompt, cast, interaction, mode, report, preset, regions) if cast else
-                prepare_prompt(prompt, mode, report, active_reference, preset))
+    if cast:
+        positive = group_prompt(prompt, cast, interaction, mode, report, preset, regions)
+    elif compiled:
+        positive = prompt
+    else:
+        positive = prepare_prompt(prompt, mode, report, active_reference, preset)
     if trigger:
         positive = trigger + ", " + positive
     negative = negative_prompt(mode, active_reference, preset)
@@ -466,7 +471,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         regional_guidance(workflow, regions)
     if lora:
         if reference:
-            raise ValueError("参考图使用 Anima Base，请先关闭额外的 LoRA。")
+            raise ValueError("使用参考图时，请先在「角色增强」里关闭增强包。")
         workflow["14"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
             "model": ["1", 0], "lora_name": lora, "strength_model": strength,
         }}
@@ -555,7 +560,6 @@ def draw_header_cat(parent, background):
 
 
 def open_window():
-    from PIL import Image, ImageTk
 
     background = "#f4effa"
     surface = "#fffdfd"
@@ -564,8 +568,8 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v0.6")
-    root.geometry("962x770")
+    root.title("NekoCanvas · v0.7")
+    root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
 
@@ -599,7 +603,7 @@ def open_window():
     face_fix = tk.BooleanVar()
     hand_fix = tk.BooleanVar()
     trigger = tk.StringVar()
-    bindings = json.loads(BINDINGS.read_text(encoding="utf-8")) if BINDINGS.exists() else {}
+    bindings = studio.read_json(BINDINGS, {})
     last_seed = tk.StringVar()
     regional = tk.BooleanVar(value=False)
     enhance = tk.BooleanVar(value=False)
@@ -630,7 +634,8 @@ def open_window():
         pending.replace(BINDINGS)
         bindings.clear()
         bindings.update(updated)
-        status.set(f"{character_picker.get()} · 已保存 LoRA 设置")
+        status.set(f"{character_picker.get()} · 已保存角色增强设置")
+        return True
 
     def quality_settings():
         dialog = tk.Toplevel(root, bg=surface, padx=22, pady=18)
@@ -642,7 +647,7 @@ def open_window():
         for caption_text, variable in (("面部细化", face_fix), ("手部修复（实验）", hand_fix)):
             tk.Checkbutton(fixes, variable=variable, text=caption_text, font=(font, 10),
                            bg=surface, fg=ink).pack(side="left")
-        label(dialog, "多人面部细化按站位使用各自绑定的 LoRA。", color=muted, size=9).pack(anchor="w")
+        label(dialog, "多人面部细化会按站位使用各自的角色增强包。", color=muted, size=9).pack(anchor="w")
         label(dialog, "构图与细节", 14, bold=True).pack(anchor="w")
         for variable, caption_text in ((regional, "多人分区引导 · 按左右站位强化角色特征"),
                                        (enhance, "高清细化 · 放大后再次采样，耗时更长")):
@@ -657,21 +662,154 @@ def open_window():
         ttk.Button(line, text="用上次种子", command=lambda: seed_text.set(last_seed.get()),
                    state="normal" if last_seed.get() else "disabled").pack(side="left", padx=4)
         ttk.Button(line, text="随机", command=lambda: seed_text.set(""), width=6).pack(side="left")
-        label(dialog, "Anima LoRA · 仅文字生图", bold=True).pack(anchor="w", pady=(12, 3))
-        folder = INSTALL / "models" / "loras"
-        files = sorted(str(path.relative_to(folder)) for path in folder.rglob("*.safetensors")
-                       if path.name != REFERENCE_ADAPTER)
-        ttk.Combobox(dialog, values=("关闭", *files), textvariable=lora, state="readonly").pack(fill="x")
-        tk.Scale(dialog, from_=0, to=1.5, resolution=0.05, orient="horizontal", variable=strength,
-                 label="LoRA 强度", bg=surface, highlightthickness=0).pack(fill="x")
-        label(dialog, "角色触发词（可选）", color=muted).pack(anchor="w")
-        ttk.Entry(dialog, textvariable=trigger).pack(fill="x", pady=3)
-        ttk.Button(dialog, text="记住当前角色的 LoRA 设置", command=save_binding,
-                   state="disabled" if multi.get() else "normal").pack(anchor="w")
         ttk.Button(dialog, text="完成", command=dialog.destroy, style="Generate.TButton").pack(anchor="e", pady=(12, 0))
 
-    ttk.Button(header, text="画质与种子", command=quality_settings, style="Studio.TButton").pack(side="right", padx=12)
-    label(title, "选好角色和场景，画一张今天想看的图。", color=muted,
+    def character_boost():
+        import shutil
+        dialog = tk.Toplevel(root, bg=surface, padx=24, pady=20)
+        dialog.title("角色增强")
+        dialog.transient(root)
+        dialog.grab_set()
+        selected = character_picker.get()
+        name = character_options.get(selected)
+        label(dialog, "全图增强" if multi.get() else selected if name else "角色增强", 15, bold=True).pack(anchor="w")
+        label(dialog, "增强包（LoRA）能帮模型记住某个角色的发型和五官。请选为这个角色制作的包。"
+              "没有对应的包，保持关闭就好。", color=muted, wrap=412).pack(anchor="w", pady=(4, 12))
+        if multi.get():
+            label(dialog, "此处影响整张图。想分别增强，请先在单人模式为各角色记住设置，再开启多人面部细化。",
+                  color=accent, wrap=412).pack(anchor="w", pady=(0, 10))
+        elif reference:
+            label(dialog, "使用参考图时请关闭增强包。", color=accent).pack(anchor="w")
+        folder = INSTALL / "models" / "loras"
+        choice = tk.StringVar(value=lora.get())
+        amount = tk.DoubleVar(value=strength.get())
+        words = tk.StringVar(value=trigger.get())
+        label(dialog, "选择与角色对应的 Anima 增强包", bold=True).pack(anchor="w")
+        line = tk.Frame(dialog, bg=surface)
+        line.pack(fill="x", pady=5)
+        menu = ttk.Combobox(line, textvariable=choice, state="readonly", width=34)
+        menu.pack(side="left", fill="x", expand=True)
+        note = label(dialog, "", size=9, color=muted, wrap=410)
+        note.pack(anchor="w")
+
+        def scan():
+            files = sorted(str(p.relative_to(folder)) for p in folder.rglob("*.safetensors")
+                           if p.name != REFERENCE_ADAPTER)
+            if name and not multi.get():
+                aliases = (selected.split(" · ")[-1], name, " ".join(reversed(name.split())))
+                def matches_role(filename):
+                    stem = Path(filename).stem.casefold().replace("_", " ").replace("-", " ")
+                    return any(len(alias) > 1 and alias.casefold() in stem for alias in aliases)
+                files.sort(key=lambda filename: not matches_role(filename))
+                if choice.get() == "关闭" and files and matches_role(files[0]):
+                    note.configure(text=f"按文件名找到可能匹配的包：{files[0]}。请核对后选择。")
+                    menu.configure(values=("关闭", *files))
+                    return
+            menu.configure(values=("关闭", *files))
+            note.configure(text="仅使用作者注明适配 Anima 的文件。导入会复制文件到本地模型目录。"
+                           if files else "还没有增强包。可导入 .safetensors 文件，也可以保持关闭。")
+
+        def reset_words(_event=None):
+            if choice.get() == "BACKGWA-Anima (Release 2).safetensors":
+                words.set("backgwa")
+                note.configure(text="这是 BackGwa 角色专用示例，已填入关键词。画其他角色请关闭或换包。")
+            else:
+                words.set("")
+                scan()
+            amount.set(0.65)
+
+        def import_pack():
+            filename = filedialog.askopenfilename(parent=dialog, filetypes=[("Anima 增强包", "*.safetensors")])
+            if not filename:
+                return
+            source = Path(filename)
+            try:
+                from safetensors import safe_open
+                with safe_open(source, framework="pt") as weights:
+                    if not any("lora" in key.lower() for key in weights.keys()) or source.name == REFERENCE_ADAPTER:
+                        raise ValueError("未找到角色增强权重，请确认文件是 Anima LoRA。")
+                folder.mkdir(parents=True, exist_ok=True)
+                target = folder / source.name
+                if target.exists() and not target.samefile(source):
+                    raise ValueError("已有同名增强包，请先重命名新文件。")
+                if not target.exists():
+                    with TemporaryDirectory(dir=folder) as tmp:
+                        copied = Path(tmp) / "import.part"
+                        shutil.copyfile(source, copied)
+                        copied.rename(target)
+                scan()
+                choice.set(target.name)
+                reset_words()
+            except Exception as error:
+                messagebox.showerror("无法导入", str(error), parent=dialog)
+
+        scan()
+        if not multi.get():
+            def use_picture():
+                filename = filedialog.askopenfilename(parent=dialog, title="选择一张角色清晰的图片",
+                                                      filetypes=[("图片", "*.png *.jpg *.jpeg *.webp")])
+                if filename:
+                    nonlocal reference
+                    reference = Path(filename)
+                    ref_mode.set("角色")
+                    lora.set("关闭")
+                    trigger.set("")
+                    update_reference()
+                    dialog.destroy()
+            ttk.Button(dialog, text="没有增强包？用角色图片做参考", command=use_picture,
+                       style="Studio.TButton").pack(anchor="w", pady=(6, 0))
+        menu.bind("<<ComboboxSelected>>", reset_words)
+        ttk.Button(line, text="导入文件", command=import_pack).pack(side="left", padx=(6, 0))
+        label(dialog, "想让角色特征有多明显？", bold=True).pack(anchor="w", pady=(14, 4))
+        levels = tk.Frame(dialog, bg=surface)
+        levels.pack(fill="x")
+        for title_text, value in (("轻微", 0.4), ("均衡 · 推荐", 0.65), ("明显", 0.9)):
+            tk.Radiobutton(levels, variable=amount, value=value, text=title_text, indicatoron=False,
+                           bg=background, selectcolor="#efcee1", fg=ink, relief="flat", pady=6,
+                           font=(font, 10)).pack(side="left", expand=True, fill="x", padx=2)
+        label(dialog, "如果衣服或动作开始跑偏，可以调低一档。", color=muted, size=9).pack(anchor="w", pady=5)
+        label(dialog, "专用关键词（作者有提供时再填）", bold=True).pack(anchor="w", pady=(8, 4))
+        ttk.Entry(dialog, textvariable=words).pack(fill="x")
+        scale = tk.Scale(dialog, from_=0, to=1.5, resolution=0.05, orient="horizontal", variable=amount,
+                         label="微调强度", bg=surface, highlightthickness=0)
+        def toggle_fine():
+            if scale.winfo_manager():
+                scale.pack_forget()
+            else:
+                scale.pack(before=actions, fill="x")
+        ttk.Button(dialog, text="高级微调", command=toggle_fine).pack(anchor="w", pady=(6, 0))
+        actions = tk.Frame(dialog, bg=surface)
+        actions.pack(fill="x", pady=(12, 0))
+
+        def apply(remember=False):
+            nonlocal reference
+            if choice.get() != "关闭" and reference and not multi.get():
+                if not messagebox.askyesno("切换增强方式", "使用增强包需要移除当前参考图，是否切换？", parent=dialog):
+                    return
+                reference = None
+                update_reference()
+            lora.set(choice.get())
+            strength.set(amount.get())
+            trigger.set(words.get().strip() if choice.get() != "关闭" else "")
+            if remember and not save_binding():
+                return
+            dialog.destroy()
+
+        ttk.Button(actions, text="取消", command=dialog.destroy).pack(side="left")
+        if name and not multi.get():
+            ttk.Button(actions, text="记住此角色", command=lambda: apply(True),
+                       style="Generate.TButton").pack(side="right")
+        ttk.Button(actions, text="应用", command=apply, style="Studio.TButton").pack(side="right", padx=6)
+
+    nav = tk.Frame(header, bg=header_color)
+    nav.pack(side="right", padx=5)
+    for index, (caption_text, command) in enumerate((("灵感库", lambda: open_library("角色")),
+                                                    ("历史图库", lambda: open_library("历史")),
+                                                    ("角色增强", character_boost), ("画质与种子", quality_settings))):
+        ttk.Button(nav, text=caption_text, command=command, width=9,
+                   style="Generate.TButton" if index == 0 else "Studio.TButton").grid(
+                       row=index // 2, column=index % 2, sticky="ew", padx=3, pady=1)
+    label(title, "从灵感库开始，或打开历史继续创作。", color=muted,
           bg=header_color).pack(anchor="w", pady=(2, 0))
 
     body = tk.Frame(root, bg=background, padx=20, pady=17)
@@ -781,6 +919,11 @@ def open_window():
         filename = filedialog.askopenfilename(parent=root, title="选择参考图",
                                               filetypes=[("图片", "*.png *.jpg *.jpeg *.webp")])
         if filename:
+            if lora.get() != "关闭":
+                if not messagebox.askyesno("切换增强方式", "使用参考图会暂时关闭角色增强包，是否继续？", parent=root):
+                    return
+                lora.set("关闭")
+                trigger.set("")
             reference = Path(filename)
             update_reference()
 
@@ -824,15 +967,18 @@ def open_window():
     status_line.configure(textvariable=status)
     status_line.pack(anchor="w")
 
-    label(sidebar, "图片预览", 13, bold=True).pack(anchor="w")
-    preview_title = tk.StringVar(value="示例 · 祥子和服")
-    caption = label(sidebar, "", color=muted)
+    preview_pane = tk.Frame(body, bg=surface, padx=12, pady=14)
+    label(preview_pane, "作品预览", 13, bold=True).pack(anchor="w")
+    preview_title = tk.StringVar(value="等待生成")
+    caption = label(preview_pane, "", color=muted, wrap=238)
     caption.configure(textvariable=preview_title)
     caption.pack(anchor="w", pady=(2, 6))
-    preview_width, preview_height = 260, 125
-    preview = tk.Canvas(sidebar, width=preview_width, height=preview_height, bg="#ece7f6", highlightthickness=0)
-    preview.pack()
-    label(sidebar, "英文预设", 13, bold=True).pack(anchor="w", pady=(11, 1))
+    preview = tk.Canvas(preview_pane, width=1, height=1, bg="#f5f0fa", highlightthickness=0, cursor="hand2")
+    preview.pack(fill="both", expand=True)
+    label(preview_pane, "点击图片放大查看", color=muted, size=9).pack(pady=(8, 0))
+    compact = tk.Canvas(sidebar, width=260, height=106, bg="#f5f0fa", highlightthickness=0, cursor="hand2")
+    picker_title = label(sidebar, "搭配预设", 13, bold=True)
+    picker_title.pack(anchor="w", pady=(8, 1))
     label(sidebar, "选中即填入左侧，可以直接编辑。", color=muted).pack(anchor="w", pady=(0, 5))
     picker = tk.Frame(sidebar, bg="#f8f2fb", padx=8, pady=4)
     picker.pack(fill="x")
@@ -1067,22 +1213,139 @@ def open_window():
     events = SimpleQueue()
     busy = False
 
-    def load_preview(path):
-        preview.delete("all")
-        try:
-            with Image.open(path) as picture:
-                picture.thumbnail((preview_width - 8, preview_height - 10), Image.Resampling.LANCZOS)
-                preview.photo = ImageTk.PhotoImage(picture)
-        except OSError:
-            preview.create_text(preview_width / 2, preview_height / 2, text="生成后在这里查看图片",
-                                fill=muted, font=(font, 10))
-        else:
-            preview.create_image(preview_width / 2, preview_height / 2, image=preview.photo)
+    images = studio.pictures(OUTPUT)
+    preview_path = images[0] if images else None
+    if preview_path:
+        preview_title.set(preview_path.name)
+    layout_wide = None
+    redraw = None
 
-    example = OUTPUT / "Anima_00009_.png"
-    if not example.is_file():
-        preview_title.set("等待生成")
-    load_preview(example)
+    def draw_preview():
+        canvas = preview if layout_wide else compact
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        canvas.delete("all")
+        canvas.photo = studio.thumbnail(preview_path, (max(1, width-6), max(1, height-6))) if preview_path else None
+        if canvas.photo:
+            canvas.create_image(width/2, height/2, image=canvas.photo)
+        else:
+            canvas.create_text(width/2, height/2, text="生成后在这里查看图片", fill=muted, font=(font, 10))
+
+    def resize_preview(event):
+        nonlocal layout_wide, redraw
+        if event.widget != root:
+            return
+        wide = event.width >= 1160
+        if wide != layout_wide:
+            layout_wide = wide
+            if wide:
+                compact.pack_forget()
+                preview_pane.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
+            else:
+                preview_pane.grid_remove()
+                compact.pack(before=picker_title)
+        body.columnconfigure(2, minsize=int(event.width * 0.27) if wide else 0)
+        if redraw:
+            root.after_cancel(redraw)
+        redraw = root.after(110, draw_preview)
+
+    def load_preview(path):
+        nonlocal preview_path
+        preview_path = path
+        draw_preview()
+
+    root.bind("<Configure>", resize_preview)
+    for canvas in (preview, compact):
+        canvas.bind("<Button-1>", lambda _: studio.viewer(root, preview_path, restore_recipe) if preview_path else None)
+
+    pickers = {"角色": character_picker, "服装": outfit_picker, "场景": scene_picker,
+               "画风": style_picker, "袜装": hosiery_picker, "动作": action_picker,
+               "表情": expression_picker, "面部细节": facial_detail_picker}
+    catalogs = {"角色": character_options, "服装": OUTFITS, "场景": SCENES, "画风": STYLES,
+                "袜装": HOSIERY, "动作": ACTIONS, "表情": EXPRESSIONS, "面部细节": FACIAL_DETAILS}
+    variables = {"mode": mode, "preset": preset, "regional": regional, "enhance": enhance,
+                 "face": face_fix, "hand": hand_fix, "export": export, "lora": lora,
+                 "strength": strength, "trigger": trigger, "ref_mode": ref_mode}
+    imported_prompt = None
+    restored_faces = {}
+
+    def open_library(initial):
+        def choose(category, choice):
+            if multi.get() and category not in ("场景", "画风"):
+                if category == "角色":
+                    people = [row[0] for row in cast_rows[:count.get()]]
+                    for box in people:
+                        if box.get() not in character_options and all(p.get() != choice for p in people):
+                            box.set(choice)
+                            status.set(f"已加入 {choice}")
+                            return True
+                messagebox.showinfo("多人合绘", "请在左侧按站位更换角色、动作、表情和服装。", parent=root)
+                return False
+            box = pickers[category]
+            box.set(choice)
+            box.event_generate("<<ComboboxSelected>>")
+            return True
+        studio.browse(root, OUTPUT, catalogs, choose, restore_recipe, initial)
+
+    def snapshot(prompt, seed):
+        return {"prompt": prompt, "seed": seed, "multi": multi.get(), "interaction": interaction.get(),
+                "cast": [[box.get() for box in row] for row in cast_rows[:count.get()]] if multi.get() else [],
+                "reference": str(reference) if reference and not multi.get() else "",
+                "choices": {key: box.get() for key, box in pickers.items()},
+                "fragments": inserted.copy(), "settings": {key: var.get() for key, var in variables.items()}}
+
+    def restore_recipe(path, recipe, old_prompt, old_seed):
+        nonlocal reference, saved, imported_prompt, restored_faces, original_path, last_prompt
+        if busy:
+            status.set("生成结束后即可复用历史设置。")
+            return False
+        if entry.get("1.0", "end-1c").strip() and not messagebox.askyesno(
+                "复用历史", "用这张图的设置替换当前编辑内容？", parent=root):
+            return False
+        is_group = bool(recipe.get("multi"))
+        if is_group != multi.get():
+            multi.set(is_group)
+            switch_mode()
+        for key, box in pickers.items():
+            if not is_group or box in shared:
+                box.set(recipe.get("choices", {}).get(key, none))
+        if is_group:
+            count.set(len(recipe["cast"]))
+            for row, values in zip(cast_rows, recipe["cast"]):
+                for box, value in zip(row, values):
+                    box.set(value)
+            interaction.set(recipe["interaction"])
+            update_cast()
+        inserted.clear()
+        inserted.update(recipe.get("fragments", {}))
+        imported_prompt = recipe.get("prompt", old_prompt) if recipe.get("compiled", not recipe) else None
+        restored_faces = recipe.get("face_bindings", {})
+        if not recipe:
+            lora.set("关闭")
+            trigger.set("")
+        original_path = path.parent / Path(recipe["original"]).name if recipe.get("original") else None
+        original_button.configure(state="normal" if original_path and original_path.is_file() else "disabled")
+        last_prompt = None
+        prompt_view.configure(state="disabled")
+        entry.delete("1.0", "end")
+        entry.insert("1.0", recipe.get("prompt", old_prompt))
+        entry.edit_reset()
+        seed_text.set(str(recipe.get("seed", old_seed)) if recipe or old_seed is not None else "")
+        for key, value in recipe.get("settings", {}).items():
+            if key in variables:
+                variables[key].set(value)
+        reference = Path(recipe["reference"]) if recipe.get("reference") else None
+        missing = reference and not reference.is_file()
+        if missing:
+            reference = None
+        if not is_group:
+            update_reference()
+        saved = path
+        load_preview(path)
+        preview_title.set(path.name)
+        view.configure(state="normal")
+        status.set("原参考图已移动，请重新选择。" if missing else
+                   "已恢复生成设置" if recipe else "旧图仅取回英文提示词与种子，请检查其他设置。")
+        return True
 
     def fill_example():
         if entry.get("1.0", "end").strip():
@@ -1209,17 +1472,30 @@ def open_window():
         if repairs and any(not (ROOT / "detectors" / f"{kind}.onnx").exists() for kind in repairs):
             status.set("请先运行 setup_detailer.py 安装修复模型，或关闭局部重绘。")
             return "break"
+        if not cast and reference and lora.get() != "关闭":
+            if not messagebox.askyesno("选择增强方式", "已选择参考图，本次暂时跳过增强包并使用参考图吗？", parent=root):
+                return "break"
+            lora.set("关闭")
+            trigger.set("")
         if lora.get() != "关闭" and not (INSTALL / "models" / "loras" / lora.get()).is_file():
-            status.set("找不到绑定的 LoRA，请在画质与种子中重新选择。")
+            status.set("找不到绑定的增强包，请在「角色增强」中重新选择。")
             return "break"
-        face_bindings = [bindings.get(person[0]) for person in cast] if face_fix.get() else []
+        face_bindings = [restored_faces.get(person[0], bindings.get(person[0])) for person in cast] if face_fix.get() else []
         for binding in face_bindings:
             if binding and not (INSTALL / "models" / "loras" / binding["lora"]).is_file():
-                status.set(f"角色绑定的 LoRA 缺失：{binding['lora']}")
+                status.set(f"角色增强包缺失：{binding['lora']}")
                 return "break"
         original_button.configure(state="disabled")
-        options = dict(seed=seed, regional=regional.get(), enhance=enhance.get(),
-                       face_bindings=face_bindings, on_original=lambda path: events.put(("original", path)),
+        recipe = snapshot(prompt, seed)
+        recipe["compiled"] = not cast and prompt == imported_prompt
+        recipe["face_bindings"] = {person[0]: binding for person, binding in zip(cast, face_bindings)}
+
+        def remember_original(path):
+            recipe["original"] = path.name
+            events.put(("original", path))
+
+        options = dict(seed=seed, regional=regional.get(), enhance=enhance.get(), compiled=recipe["compiled"],
+                       face_bindings=face_bindings, on_original=remember_original,
                        lora="" if lora.get() == "关闭" else lora.get(), strength=strength.get(),
                        trigger=trigger.get().strip() if lora.get() != "关闭" else "", repairs=repairs,
                        export_size=sizes[export.get()])
@@ -1242,7 +1518,12 @@ def open_window():
                 events.put(("finished", (None, str(exc))))
             else:
                 events.put(("seed", str(seed)))
-                events.put(("finished", (path, f"已保存 {path.name} · 种子 {seed}")))
+                try:
+                    studio.write_json(studio.recipe_path(path), recipe)
+                    message = f"已保存 {path.name} · 种子 {seed}"
+                except OSError:
+                    message = f"已保存 {path.name}，历史设置写入失败。"
+                events.put(("finished", (path, message)))
 
         threading.Thread(target=work, daemon=True).start()
         root.after(100, receive)

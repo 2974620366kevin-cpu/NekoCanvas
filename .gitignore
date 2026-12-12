@@ -7,3 +7,4 @@ generated/
 *.safetensors
 detectors/
 bindings.json
+favorites.json
