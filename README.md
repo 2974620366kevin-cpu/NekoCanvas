@@ -1,10 +1,18 @@
-# NekoCanvas v0.7
+# NekoCanvas v0.8.0
 
 Windows 本地动漫插画工具。使用中文选角色、服装、表情与互动，通过本机 ComfyUI 运行 Anima。压缩包提供源码和启动器，模型需单独准备。
 
+## v0.8 使用指南
+
+- 历史图库按输出目录中的 PNG 文件显示，每隔约一秒同步。卡片点「删除」或大图点「移到回收站」，确认后仅移走该张图片。收藏和预设封面不会保留图片副本。原图、细化图和导出图独立管理。放回原路径后，保留的收藏、封面与 .recipes 设置可再次使用。回收站不可用时可在资源管理器自行管理文件。
+- 在灵感库点「封面」，从当前图片目录选择作品。删除该作品后自动回退到其他匹配图片或文字。
+- 画质旁选择张数，按相同设置逐张生成，种子从首张依次递增。点「本张后停止」保留已完成的作品。出错时停止队列。
+- 「整理提示词」按完整行去重，将单独一行的常用中文标签（例如「正面全身，柔光」）展开为英文，保留无法完整识别的句子。可按 Ctrl+Z 撤销。多人模式只展开公共描述。
+- 「角色增强」→「浏览增强包小铺」→ 选用 →「应用」。仅在主动下载时访问 Hugging Face，按固定版本和 SHA-256 校验。画风包改变全图，不保证角色相似度。使用前请查看作者说明和授权：[绝区零线条](https://huggingface.co/wesjos/Anima-ZenlessZoneZero-Lora)、[原神卡牌](https://huggingface.co/wesjos/Anima-Genshin-TCG-Lora)、[BackGwa](https://huggingface.co/BackGwa/Character-LoRA-Anima)。压缩包不含权重。
+
 ## 启动
 
-1. 准备可运行 Anima 的 ComfyUI，根目录需包含 main.py 和 .venv/Scripts/pythonw.exe。环境需要 Tk、Pillow 和 ComfyUI 的依赖。
+1. 准备可运行 Anima 的 ComfyUI，根目录需包含 main.py 和 .venv/Scripts/pythonw.exe。环境需要 Tk、Pillow 和 ComfyUI 的依赖。请在该虚拟环境运行 `python -m pip install Send2Trash requests` 以使用回收站和增强包下载。
 2. 在 ComfyUI 的 models 目录中安装下表文件。模型及使用条款见 [Anima 模型页](https://huggingface.co/circlestone-labs/Anima)。
 3. 双击 Start-NekoCanvas.bat，首次启动选择 ComfyUI 根目录。配置保存在 local.json，删除该配置可重新选择。默认端口 8192，默认图片目录 generated/anima。使用独立端口以免误连到输入输出目录不同的服务。
 4. 先选角色、场景和动作，点击生成图片。多人合绘按站位选人。自行输入中文时需要在 ComfyUI 下的 prompt-translation/opus-mt-zh-en 放置完整的 Marian 中文转英文模型，并安装 transformers、sentencepiece 和 sacremoses。预设直接使用英文。

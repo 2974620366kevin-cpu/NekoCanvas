@@ -123,6 +123,34 @@ def load_translator():
     return tokenizer, model
 
 
+def tidy_prompt(text, protected=(), multi=False):
+    """Expand only exact, unambiguous labels. Leave free prose and preset lines intact."""
+    mapping = {"全身": "full body, feet visible", "半身": "upper body", "特写": "close-up",
+               "自然光": "natural light", "黄昏": "at sunset", "逆光": "backlighting",
+               "正面": "front view", "平视": "eye level", "柔光": "soft lighting",
+               "看向镜头": "looking at viewer", "头摆正": "head upright",
+               "双脚完整": "both feet fully visible", **SHORT_PHRASES}
+    aliases = {}
+    for catalog in ((SCENES, STYLES) if multi else
+                    (SCENES, STYLES, OUTFITS, ACTIONS, EXPRESSIONS, FACIAL_DETAILS, HOSIERY)):
+        for label, fragment in catalog.items():
+            for key in {label, label.split(" · ")[-1]}:
+                aliases.setdefault(key, set()).add(fragment)
+    mapping.update({key: next(iter(items)) for key, items in aliases.items() if len(items) == 1})
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line not in protected:
+            pieces = [word.strip() for word in re.split("[，、；]", line) if word.strip()]
+            if pieces and all(word in mapping for word in pieces):
+                lines.extend(mapping[word] for word in pieces)
+                continue
+        lines.append(line)
+    return "\n".join(dict.fromkeys(lines))
+
+
 def translate_caption(text, report):
     if not re.search(r"[\u3400-\u9fff]", text):
         return text
@@ -568,7 +596,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v0.7")
+    root.title("NekoCanvas · v0.8")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
@@ -684,7 +712,7 @@ def open_window():
         choice = tk.StringVar(value=lora.get())
         amount = tk.DoubleVar(value=strength.get())
         words = tk.StringVar(value=trigger.get())
-        label(dialog, "选择与角色对应的 Anima 增强包", bold=True).pack(anchor="w")
+        label(dialog, "选择角色或画风增强包", bold=True).pack(anchor="w")
         line = tk.Frame(dialog, bg=surface)
         line.pack(fill="x", pady=5)
         menu = ttk.Combobox(line, textvariable=choice, state="readonly", width=34)
@@ -709,10 +737,21 @@ def open_window():
             note.configure(text="仅使用作者注明适配 Anima 的文件。导入会复制文件到本地模型目录。"
                            if files else "还没有增强包。可导入 .safetensors 文件，也可以保持关闭。")
 
+        import packs
+
+        def select_pack(filename):
+            choice.set(filename)
+            scan()
+            reset_words()
+
         def reset_words(_event=None):
             if choice.get() == "BACKGWA-Anima (Release 2).safetensors":
                 words.set("backgwa")
                 note.configure(text="这是 BackGwa 角色专用示例，已填入关键词。画其他角色请关闭或换包。")
+            elif choice.get() in packs.PACKS:
+                title, keyword = packs.PACKS[choice.get()][:2]
+                words.set(keyword)
+                note.configure(text=title + " · 影响整张图，建议从均衡开始。")
             else:
                 words.set("")
                 scan()
@@ -758,9 +797,11 @@ def open_window():
                     dialog.destroy()
             ttk.Button(dialog, text="没有增强包？用角色图片做参考", command=use_picture,
                        style="Studio.TButton").pack(anchor="w", pady=(6, 0))
+        ttk.Button(dialog, text="浏览增强包小铺  ›", command=lambda: packs.library(dialog, folder, select_pack),
+                   style="Studio.TButton").pack(anchor="w", pady=4)
         menu.bind("<<ComboboxSelected>>", reset_words)
         ttk.Button(line, text="导入文件", command=import_pack).pack(side="left", padx=(6, 0))
-        label(dialog, "想让角色特征有多明显？", bold=True).pack(anchor="w", pady=(14, 4))
+        label(dialog, "想让效果有多明显？", bold=True).pack(anchor="w", pady=(14, 4))
         levels = tk.Frame(dialog, bg=surface)
         levels.pack(fill="x")
         for title_text, value in (("轻微", 0.4), ("均衡 · 推荐", 0.65), ("明显", 0.9)):
@@ -875,6 +916,22 @@ def open_window():
                    selectcolor="#f6e2ee").pack(side="left", padx=9)
     ttk.Button(editor_header, text="自定义角色…", command=open_character_library,
                style="Studio.TButton", width=0).pack(side="right")
+    def tidy():
+        before = entry.get("1.0", "end-1c")
+        after = tidy_prompt(before, inserted.values(), multi.get())
+        if after != before:
+            entry.edit_separator()
+            entry.replace("1.0", "end-1c", after)
+            entry.edit_separator()
+            entry.focus_set()
+            status.set("已整理，可按 Ctrl+Z 撤销。")
+        else:
+            status.set("没有可整理的内容。试试单独一行输入：正面全身，柔光")
+        if re.search(r"full body|全身", after, re.I) and re.search(r"upper body|close-up|半身|特写", after, re.I):
+            status.set("构图可能冲突，请在全身、半身、特写中保留一种。")
+
+    ttk.Button(editor_header, text="整理提示词", command=tidy,
+               style="Studio.TButton", width=0).pack(side="right", padx=3)
     hint = label(editor, "用右侧预设填词，也可以在这里补充动作、构图或光线。", color=muted, wrap=465)
     hint.pack(anchor="w", pady=(3, 9))
     field = tk.Frame(editor, bg="#f8f6fc")
@@ -949,8 +1006,16 @@ def open_window():
     file_info.pack(side="left", padx=5)
 
     mode = tk.StringVar(value=FINE if (INSTALL / "models" / "diffusion_models" / FINE_MODEL).is_file() else FAST)
-    quality_title = label(editor, "画质", 12, bold=True)
-    quality_title.pack(anchor="w", pady=(13, 2))
+    quality_title = tk.Frame(editor, bg=surface)
+    quality_title.pack(fill="x", pady=(9, 2))
+    label(quality_title, "画质", 12, bold=True).pack(side="left")
+    batch = tk.IntVar(value=1)
+    stop_after = threading.Event()
+    batch_button = ttk.Button(quality_title, text="本张后停止", state="disabled", command=stop_after.set)
+    batch_button.pack(side="right", padx=3)
+    ttk.Combobox(quality_title, textvariable=batch, state="readonly", values=(1, 2, 3, 4, 6, 8),
+                 width=3).pack(side="right")
+    label(quality_title, "生成张数", color=muted).pack(side="right", padx=5)
     for name, details in ((FAST, fast_details), (FINE, fine_details)):
         ttk.Radiobutton(editor, text=name, variable=mode, value=name,
                         style="Studio.TRadiobutton").pack(anchor="w")
@@ -1368,7 +1433,7 @@ def open_window():
         os.startfile(OUTPUT)
 
     def show_image():
-        if saved:
+        if saved and saved.is_file():
             os.startfile(saved)
 
     def show_prompt():
@@ -1390,14 +1455,33 @@ def open_window():
     prompt_view = ttk.Button(review_row, text="查看实际提示词", command=show_prompt,
                              state="disabled", style="Studio.TButton", width=0)
     prompt_view.pack(side="left")
-    original_button = ttk.Button(review_row, text="查看原图", command=lambda: os.startfile(original_path),
+    original_button = ttk.Button(review_row, text="查看原图", command=lambda: studio.viewer(root, original_path),
                                  state="disabled", style="Studio.TButton", width=0)
     original_button.pack(side="left", padx=4)
+
+    def sync_files():
+        nonlocal saved, original_path, last_prompt
+        if preview_path and not preview_path.is_file():
+            preview_title.set("图片已移除")
+            load_preview(None)
+            last_prompt = None
+            prompt_view.configure(state="disabled")
+        if saved and not saved.is_file():
+            saved = None
+            view.configure(state="disabled")
+        if original_path and not original_path.is_file():
+            original_path = None
+            original_button.configure(state="disabled")
+        if reference and not reference.is_file():
+            clear_reference()
+        root.after(900, sync_files)
+    root.after(900, sync_files)
 
     def finished(path, message):
         nonlocal saved, busy
         busy = False
         progress.stop()
+        batch_button.configure(state="disabled")
         if path:
             saved = path
             preview_title.set(f"最新生成 · {path.name}")
@@ -1415,7 +1499,10 @@ def open_window():
                     status.set(value)
                 elif event == "original":
                     original_path = value
-                    original_button.configure(state="normal")
+                    original_button.configure(state="normal" if value else "disabled")
+                elif event == "preview":
+                    preview_title.set(value.name)
+                    load_preview(value)
                 elif event == "seed":
                     last_seed.set(value)
                 elif event == "prompt":
@@ -1507,23 +1594,46 @@ def open_window():
         selected_reference = None if cast else reference
         selected_ref_mode = REFERENCE_MODES[ref_mode.get()]
         selected_preset = preset.get()
+        total = batch.get()
+        stop_after.clear()
+        if total > 1:
+            batch_button.configure(state="normal")
 
         def work():
-            try:
-                path = generate(prompt, lambda msg: events.put(("status", msg)), selected_mode,
-                                reference=selected_reference, reference_mode=selected_ref_mode,
-                                preset=selected_preset, cast=cast, interaction=selected_interaction,
-                                on_prompt=lambda *values: events.put(("prompt", values)), **options)
-            except Exception as exc:
-                events.put(("finished", (None, str(exc))))
-            else:
-                events.put(("seed", str(seed)))
+            path = None
+            completed = 0
+            missing_records = 0
+            for index in range(total):
+                if index and stop_after.is_set():
+                    break
+                current = (seed + index) % 2**64
+                options["seed"] = recipe["seed"] = current
+                recipe.pop("original", None)
+                events.put(("original", None))
+                prefix = f"{index+1}/{total} · " if total > 1 else ""
+                def report(message):
+                    events.put(("status", prefix + message))
                 try:
+                    path = generate(prompt, report, selected_mode, reference=selected_reference,
+                                    reference_mode=selected_ref_mode, preset=selected_preset,
+                                    cast=cast, interaction=selected_interaction,
+                                    on_prompt=lambda *values: events.put(("prompt", values)), **options)
+                except Exception as exc:
+                    events.put(("finished", (path, f"{prefix}{exc}")))
+                    return
+                completed += 1
+                events.put(("seed", str(current)))
+                try:
+                    recipe["image_stamp"] = path.stat().st_mtime_ns
                     studio.write_json(studio.recipe_path(path), recipe)
-                    message = f"已保存 {path.name} · 种子 {seed}"
                 except OSError:
-                    message = f"已保存 {path.name}，历史设置写入失败。"
-                events.put(("finished", (path, message)))
+                    missing_records += 1
+                if index + 1 < total:
+                    events.put(("preview", path))
+            message = f"已保存 {completed}/{total} 张 · 最后种子 {current}"
+            if missing_records:
+                message += f" · {missing_records} 张未写入设置"
+            events.put(("finished", (path, message)))
 
         threading.Thread(target=work, daemon=True).start()
         root.after(100, receive)
