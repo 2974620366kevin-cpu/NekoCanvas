@@ -1,6 +1,32 @@
-# NekoCanvas v1.2.0
+# NekoCanvas v1.2.1
 
 Windows 本地动漫插画工具。使用中文选角色、服装、表情与互动，通过本机 ComfyUI 运行 Anima。压缩包提供源码和启动器，模型需单独准备。
+
+## 下载后从这里开始
+
+1. 从 GitHub 仓库的 Releases 页面下载 `NekoCanvas-v1.2.1.zip`，完整解压到可写目录，例如 `D:\Apps\NekoCanvas`。找到包含 `Start-NekoCanvas.bat` 的文件夹。不要在压缩包内直接启动。
+2. 新电脑请看下方「第一次使用 · Windows 安装指南」。本文以 Windows 10/11 和 NVIDIA 显卡为例。已有能运行 Anima 的 ComfyUI 用户先核对目录和文件名，再从第 3 步启动。
+3. 基础生图只需一个底模、文本编码器和图像解码器。推荐先装快速版，使用内置预设或英文生成第一张图。中文自由描述、参考图、人脸与手部检测可稍后配置。无需填写 API Key。
+4. 启动后点「设置 → 本机检查与安装指南」。快速预览或精细插画至少有一项可用，文本编码及图像解码均应就绪。这里检查的是文件和组件，成功保存第一张图才说明整个生图流程已打通。
+
+### 最小安装目录示例
+
+```text
+D:\Apps\NekoCanvas\
+    Start-NekoCanvas.bat
+    Start-NekoCanvas.ps1
+    anima_prompt.py
+    ui.html、ui.css、ui.js 以及压缩包中的其他文件
+D:\ComfyUI\
+    main.py
+    .venv\Scripts\python.exe
+    .venv\Scripts\pythonw.exe
+    models\diffusion_models\anima-turbo-v1.1.safetensors
+    models\text_encoders\qwen_3_06b_base.safetensors
+    models\vae\qwen_image_vae.safetensors
+```
+
+启动器询问安装位置时选上例中的 `D:\ComfyUI`。首次打开图库为空属于正常现象。图片、草稿、收藏和自定义角色均由使用者在本机创建。不同机器上的模型版本、增强包和显卡环境可能影响最终画面。
 
 ## v1.2 桌面工作台
 
@@ -23,7 +49,7 @@ Windows 本地动漫插画工具。使用中文选角色、服装、表情与互
 
 ## 第一次使用 · Windows 安装指南
 
-已有可用的 ComfyUI 和 Anima？直接看第 3 步。使用本地模型生图无需 API Key。下文以 Windows 10/11、NVIDIA 显卡、独立 Python 虚拟环境为例。其他系统未验证。便携版的 python_embeded 和部分桌面版目录不能直接交给当前启动器。
+下文使用独立 Python 虚拟环境。其他系统未验证。便携版的 python_embeded 和部分桌面版目录不能直接交给当前启动器。若目录内缺少 .venv，请按下面的步骤另建一套环境。
 
 ### 1. 准备 ComfyUI
 
@@ -146,7 +172,15 @@ NVIDIA 机器应显示 CUDA: True。若显示 False，先检查显卡驱动和�
 
 ## 局部重绘与角色绑定
 
-在 ComfyUI 的虚拟环境中进入项目目录，运行 `python -m pip install onnxruntime` 和 `python setup_detailer.py`。安装器从 [动漫面部检测](https://huggingface.co/deepghs/anime_face_detection) 和 [动漫手部检测](https://huggingface.co/deepghs/anime_hand_detection) 下载权重并校验 SHA-256。安装后可离线使用。关闭这两项时无需安装。
+在包含 setup_detailer.py 的 NekoCanvas 文件夹中打开 PowerShell，按实际安装位置修改第一行，执行以下命令。
+
+```powershell
+$py = "D:\ComfyUI\.venv\Scripts\python.exe"
+& $py -m pip install onnxruntime
+& $py .\setup_detailer.py
+```
+
+安装器从 [动漫面部检测](https://huggingface.co/deepghs/anime_face_detection) 和 [动漫手部检测](https://huggingface.co/deepghs/anime_hand_detection) 下载权重并校验 SHA-256。安装后可离线使用。关闭这两项时无需安装。
 
 在画质与种子中勾选面部或手部。检测器按置信度选区，每人最多一张脸、两只手，按横向位置匹配人脸描述。检测到目标时另存 NekoCanvas_Detail 图片。手部重绘可能改变姿势或保留并指，建议与原图对照。参考图也会沿用原适配器。
 
