@@ -86,7 +86,7 @@ def compare(parent, path, original=None):
     watch()
 
 
-def editor(parent, path, run, completed, *, focus=False, initial=None, previous=None):
+def editor(parent, path, run, completed, *, focus=False, initial=None, previous=None, auto_compare=True):
     stamp = path.stat().st_mtime_ns
     win, (w, h), image = frame(parent, path, "框选参考人物 · 包含发型和脸部" if focus else "局部重绘 · 保留原图", 340)
     win.transient(parent)
@@ -236,7 +236,8 @@ def editor(parent, path, run, completed, *, focus=False, initial=None, previous=
                     if isinstance(result, Path):
                         win.destroy()
                         completed(result)
-                        compare(parent, result, path)
+                        if auto_compare:
+                            compare(parent, result, path)
                         return
                     status.set(result)
             except Empty:

@@ -625,6 +625,22 @@ def draw_header_cat(parent, background):
     return canvas
 
 
+def character_catalog():
+    character_options = {}
+    groups = {"bang dream!": "邦邦", "arknights": "方舟", "wuthering waves": "鸣潮", "genshin impact": "原神"}
+    groups.update((series, f"京阿尼/{title}") for series, title in KYOANI_SERIES.items())
+    groups.update(ANIME_SERIES)
+    order = {series: index for index, series in enumerate(groups)}
+    for tag, series, aliases, _ in sorted(CHARACTERS, key=lambda row: order.get(row[1], len(order))):
+        character_options[f"{groups.get(series, '动漫')} · {aliases[0]}"] = tag
+    try:
+        library = load_character_library()
+    except (OSError, ValueError):
+        library = {}
+    character_options.update((f"自定义 · {name}", profile["english"]) for name, profile in library.items())
+    return character_options
+
+
 def open_window():
 
     background = "#f6f2fa"
@@ -634,7 +650,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v1.1")
+    root.title("NekoCanvas · v1.2 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
@@ -1028,7 +1044,7 @@ def open_window():
             body.configure(state="disabled")
         ttk.Button(row,text="查看安装指南",command=guide,style="Generate.TButton").pack(side="left")
         ttk.Button(row,text="打开模型目录",command=lambda: os.startfile(models),state="normal" if models.is_dir() else "disabled").pack(side="right")
-    check_link = label(title, "v1.1    /    检查本机环境  ›", color=muted, bg=header_color)
+    check_link = label(title, "经典版    /    检查本机环境  ›", color=muted, bg=header_color)
     check_link.configure(cursor="hand2")
     check_link.bind("<Button-1>", lambda _: check_setup())
     check_link.pack(anchor="w", pady=(2, 0))
@@ -1309,17 +1325,7 @@ def open_window():
     facial_detail_picker = add_picker(7, "面部细节", FACIAL_DETAILS)
 
     def refresh_character_options():
-        groups = {"bang dream!": "邦邦", "arknights": "方舟", "wuthering waves": "鸣潮", "genshin impact": "原神"}
-        groups.update((series, f"京阿尼/{title}") for series, title in KYOANI_SERIES.items())
-        groups.update(ANIME_SERIES)
-        order = {series: index for index, series in enumerate(groups)}
-        for tag, series, aliases, _ in sorted(CHARACTERS, key=lambda row: order.get(row[1], len(order))):
-            character_options[f"{groups.get(series, '动漫')} · {aliases[0]}"] = tag
-        try:
-            library = load_character_library()
-        except (OSError, ValueError):
-            library = {}
-        character_options.update((f"自定义 · {name}", profile["english"]) for name, profile in library.items())
+        character_options.update(character_catalog())
         character_picker.configure(values=(none, *character_options))
         for row in cast_rows:
             row[0].configure(values=tuple(character_options))
@@ -1913,7 +1919,9 @@ def open_window():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
+    if sys.argv[1:] == ["--classic"]:
+        open_window()
+    elif len(sys.argv) > 1:
         parser = argparse.ArgumentParser()
         parser.add_argument("prompt", nargs="+")
         parser.add_argument("--fine", action="store_true")
@@ -1924,4 +1932,10 @@ if __name__ == "__main__":
         print(generate(" ".join(args.prompt), print, FINE if args.fine else FAST, args.seed,
                        args.reference, args.reference_mode))
     else:
-        open_window()
+        try:
+            import workbench
+            workbench.launch()
+        except Exception:
+            import traceback
+            (ROOT/"workbench-error.log").write_text(traceback.format_exc(),encoding="utf8")
+            open_window()

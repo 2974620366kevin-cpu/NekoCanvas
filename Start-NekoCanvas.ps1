@@ -25,7 +25,7 @@ if (!(Test-NekoInstall $settings.comfy)) {
 }
 $python = Join-Path $settings.comfy '.venv/Scripts/pythonw.exe'
 $consolePython = Join-Path $settings.comfy '.venv/Scripts/python.exe'
-$missing = & $consolePython -c "import importlib.util as u; print(' '.join(n for m,n in [('PIL','Pillow'),('send2trash','Send2Trash'),('requests','requests'),('safetensors','safetensors')] if not u.find_spec(m)))"
+$missing = & $consolePython -c "import importlib.util as u; print(' '.join(n for m,n in [('webview','pywebview'),('PIL','Pillow'),('send2trash','Send2Trash'),('requests','requests'),('safetensors','safetensors')] if not u.find_spec(m)))"
 if ($LASTEXITCODE -ne 0) { throw 'Python environment check failed.' }
 if ($missing) {
     $answer = [System.Windows.Forms.MessageBox]::Show("缺少组件 $missing 。要在此 ComfyUI 环境中安装吗？", 'NekoCanvas', 'YesNo')

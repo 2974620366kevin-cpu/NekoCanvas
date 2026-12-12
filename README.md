@@ -1,6 +1,25 @@
-# NekoCanvas v1.1.0
+# NekoCanvas v1.2.0
 
 Windows 本地动漫插画工具。使用中文选角色、服装、表情与互动，通过本机 ComfyUI 运行 Anima。压缩包提供源码和启动器，模型需单独准备。
+
+## v1.2 桌面工作台
+
+启动器默认打开 WebView2 工作台。原有 ComfyUI、模型、图库、角色库、收藏、增强包和本机配置可以继续使用。升级前保留旧版目录，解压后仅替换程序文件。个人配置、模型和图片不在发布包内。
+
+- 左侧切换画布、图库和收藏。图库能按文件名、角色及提示词搜索。作品预览是压缩后的显示副本，原始 PNG 在「目录」中。
+- 中间滚轮缩放，拖拽平移，双击切换原始尺寸和适应窗口。左右键切换作品，F 进入专注模式，Esc 返回。点「对比」选第二张，拖动分隔线。点「重绘」打开局部修改工具，结果另存。
+- 右侧输入描述，选角色、服装、场景和画风。预设与手写内容分开保存，「检查描述」能查看组合内容和常见冲突。Ctrl + Enter 提交。当前草稿自动写入本机 draft.json，含设置和参考图路径，不包含图片。
+- 多人模式按从左到右选 2 至 4 人。点击每个角色右侧的设置可分别选动作、表情和服装。已选择人物互动时优先按互动绘制。
+- 选角色后进「增强包」查找匹配资源或在「已安装」选择本地文件。可在增强包设置中记住角色绑定。切换参考图与增强包会关闭另一项。选中角色后点画布的作品信息，可把作品设为该角色的封面。
+- 设置中可打开经典版，使用原有环境检查、预设封面管理等工具。两版共享本机文件，各自管理队列。建议只从一个窗口提交任务。缺少新界面依赖时程序会尝试打开经典版。也可在项目目录使用 ComfyUI 环境的 python.exe 运行 `anima_prompt.py --classic`。
+
+### Windows 界面依赖
+
+新界面使用 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 和 [pywebview](https://pywebview.flowrl.com/)。若未安装 WebView2，请从微软页面安装 Evergreen Runtime。启动器会检查 pywebview。已安装旧版且直接运行 Python 的用户，在 ComfyUI 根目录执行以下命令后重启。
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install pywebview
+```
 
 ## 第一次使用 · Windows 安装指南
 
@@ -22,7 +41,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 ```powershell
 & $py -m pip install -r requirements.txt
-& $py -m pip install Pillow Send2Trash requests safetensors
+& $py -m pip install Pillow Send2Trash requests safetensors pywebview
 & $py -c "import torch, tkinter; print('CUDA:', torch.cuda.is_available())"
 ```
 
@@ -42,7 +61,7 @@ NVIDIA 机器应显示 CUDA: True。若显示 False，先检查显卡驱动和�
 
 ### 3. 启动并生成第一张图
 
-完整解压 NekoCanvas 到可写目录，双击 Start-NekoCanvas.bat。首次选择包含 main.py 和 .venv 的 ComfyUI 根目录，例如 D:\ComfyUI。启动器会提示补充缺失的常用组件。点标题下「检查本机环境」，确认基础模型已找到。
+完整解压 NekoCanvas 到可写目录，双击 Start-NekoCanvas.bat。首次选择包含 main.py 和 .venv 的 ComfyUI 根目录，例如 D:\ComfyUI。启动器会提示补充缺失的常用组件。如需检查文件，点「设置 → 本机检查与安装指南」。
 
 先选「快速预览」，输入 `white cat sleeping on a lilac blanket, morning sunshine, anime illustration`，点「生成图片」。首次加载可能较慢。程序会自动在本机启动 ComfyUI，新配置默认端口 8192。无需另开同端口的服务。默认作品在 NekoCanvas/generated/anima，点「打开目录」即可查看。local.json 记录环境位置，旧配置可以继续用。
 
@@ -68,7 +87,7 @@ NVIDIA 机器应显示 CUDA: True。若显示 False，先检查显卡驱动和�
 
 生成时可修改提示词和参数，点「加入队列」保存下一组设置。「生成队列」可调整优先顺序、取消等待任务、查看最近结果。「停止本组」在当前图片结束后跳过该组剩余图片，下一组照常运行。等待任务仅保留在当前会话。
 
-「画质与种子」有快速试稿、精细插画、高清细化三种方案。高清方案在多人合绘下会在第二次采样时按放大后尺寸重建分区。点击标题下「检查本机环境」可检查模型和组件。
+「画质与种子」有快速试稿、精细插画、高清细化三种方案。高清方案在多人合绘下会在第二次采样时按放大后尺寸重建分区。在经典版点击标题下「检查本机环境」可检查模型和组件。
 
 ## v0.9 参考人物与局部重绘
 

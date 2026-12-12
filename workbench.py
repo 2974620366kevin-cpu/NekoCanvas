@@ -1,0 +1,401 @@
+"""Local desktop workspace. Only expose UI operations and gallery IDs to WebView2."""
+from base64 import b64encode
+from collections import deque
+from functools import lru_cache
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import random
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import threading
+from PIL import Image, ImageOps
+import webview
+from workspace_packs import PackLibrary
+import anima_prompt as a
+import studio
+
+ROOT = a.ROOT
+DRAFT = ROOT/'draft.json'
+LORAS = a.INSTALL/'models'/'loras'
+CAT = {'角色':a.character_catalog(), '场景':a.SCENES, '画风':a.STYLES, '服装':a.OUTFITS,
+       '动作':a.ACTIONS, '表情':a.EXPRESSIONS, '袜装':a.HOSIERY,'面部细节':a.FACIAL_DETAILS}
+GROUP = ('角色','动作','表情','服装')
+SIZES = {'原尺寸':0,'长边 2K':2048,'长边 4K':3840}
+
+
+def gallery_file(name):
+    if not name or Path(name).name != name or ':' in name or not name.lower().endswith('.png'):
+        raise ValueError('无效的作品名称')
+    path = a.OUTPUT/name
+    if path.is_symlink() or not path.is_file():
+        raise FileNotFoundError('图片已移动')
+    return path
+
+
+@lru_cache(maxsize=96)
+def photo(path, version, size):
+    with Image.open(path) as im:
+        im.thumbnail((size,size),Image.Resampling.LANCZOS)
+        stream = BytesIO()
+        ImageOps.exif_transpose(im).convert('RGB').save(stream,'JPEG',quality=95 if size>500 else 85)
+        return 'data:image/jpeg;base64,'+b64encode(stream.getvalue()).decode()
+
+
+def local_packs():
+    return sorted(str(p.relative_to(LORAS)) for p in LORAS.rglob('*.safetensors')
+                  if p.name!=a.REFERENCE_ADAPTER and not p.is_symlink())
+
+
+def prepare(d):
+    cast = []
+    if d['multi']:
+        if not 2 <= len(d['cast']) <= 4:
+            raise ValueError('请选择 2 至 4 人')
+        for row in d['cast']:
+            name = row[0]
+            if name not in CAT['角色'] or any(x[0]==CAT['角色'][name] for x in cast):
+                raise ValueError('请为每个站位选择不同的角色')
+            cast.append(tuple(CAT[k].get(v,'') for k,v in zip(GROUP,row)))
+        if len(cast)!=2 and d['interaction'] in a.PAIR_ACTIONS:
+            raise ValueError('此互动仅适用于双人')
+    fragments = {k:values[v] for k,values in CAT.items() if (v:=d['choices'].get(k)) in values
+                 and (not cast or k in ('场景','画风'))}
+    if not cast and '服装' in fragments and '袜装' not in fragments:
+        socks = a.DEFAULT_HOSIERY.get(d['choices']['服装'])
+        if socks:
+            fragments['袜装']=socks
+    prompt = '\n'.join(dict.fromkeys([*fragments.values(),d['text'].strip()])).strip()
+    if not prompt and not cast:
+        raise ValueError('请先输入画面描述或选择预设')
+    if d.get('seed') and not (str(d['seed']).isdecimal() and int(d['seed'])<2**64):
+        raise ValueError('种子应为 0 到 18446744073709551615 之间的整数')
+    if d['count'] not in range(1,9):
+        raise ValueError('每组可生成 1 至 8 张')
+    if d['pack'] and d['pack'] not in local_packs():
+        raise ValueError('请重新选择已安装的增强包')
+    return prompt,fragments,cast
+
+
+class Desktop(PackLibrary):
+    def __init__(self):
+        super().__init__(LORAS)
+        self._lock=threading.RLock()
+        self._pending=deque()
+        self._active=None
+        self._recent=deque(maxlen=10)
+        self._serial=0
+        self._output=None
+        self._ref={}
+        self._list=[]
+        self._index=0
+        self._save_id=0
+
+    def init(self):
+        import catalog
+        CAT['角色']=a.character_catalog()
+        draft=studio.read_json(DRAFT,{})
+        if draft.get('reference') and not self._allow(draft['reference']):
+            draft['reference']=''
+        return dict(catalog=CAT, draft=draft, packs=local_packs(), keywords=catalog.saved(),
+                    bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
+                    fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
+                    interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
+
+    def save(self,data,serial):
+        with self._lock:
+            if serial>self._save_id:
+                studio.write_json(DRAFT,data)
+                self._save_id=serial
+
+    def _allow(self,filename):
+        path=Path(filename)
+        if path.suffix.lower() in ('.png','.jpg','.jpeg','.webp') and path.is_file():
+            self._ref[str(path)]=path
+            return True
+        return False
+
+    def image(self,name,size):
+        path=gallery_file(name)
+        return photo(path,path.stat().st_mtime_ns,min(4096,int(size)))
+
+    def reference(self,name):
+        if name:
+            path=gallery_file(name)
+        else:
+            chosen=self._window.create_file_dialog(webview.FileDialog.OPEN,file_types=('图片 (*.png;*.jpg;*.jpeg;*.webp)',))
+            if not chosen:
+                return ''
+            path=Path(chosen[0])
+        return str(path) if self._allow(path) else ''
+
+    def ref_image(self,path):
+        p=self._ref.get(path)
+        return photo(p,p.stat().st_mtime_ns,180) if p and p.exists() else ''
+
+    def info(self,name):
+        p=gallery_file(name)
+        text,seed,size=studio.info(p)
+        recipe=studio.read_json(studio.recipe_path(p),{})
+        if recipe.get('image_stamp',p.stat().st_mtime_ns)!=p.stat().st_mtime_ns:
+            recipe={}
+        ref=recipe.get('reference')
+        if ref and not self._allow(ref):
+            recipe['reference']=''
+        if recipe.get('seed') is not None:
+            recipe['seed']=str(recipe['seed'])
+        return dict(text=text,seed=str(seed) if seed is not None else '',size=size,recipe=recipe)
+
+    def find(self,term):
+        term=term.casefold().strip()
+        aliases={v.casefold() for k,v in CAT['角色'].items() if term in k.casefold()}
+        results=[]
+        for stamp,name in self._list:
+            if term in name.casefold():
+                results.append(name)
+                continue
+            try:
+                path=gallery_file(name)
+                text=studio.info(path)[0].casefold()
+                if term in text or any(t in text for t in aliases):
+                    results.append(name)
+                    continue
+                if any(ord(c)>127 for c in term):
+                    record=studio.read_json(studio.recipe_path(path),{})
+                    if term in (record.get('prompt','')+' '+str(record.get('choices',{}))).casefold():
+                        results.append(name)
+            except OSError:
+                continue
+        return results
+
+    def inspect_prompt(self,data):
+        try:
+            text,fragments,cast=prepare(data)
+            previews=[]
+            if cast:
+                for i,(role,action,face,outfit) in enumerate(cast):
+                    move=a.PAIR_ACTIONS.get(data['interaction'],())
+                    action=move[i] if move else a.INTERACTIONS.get(data['interaction']) or action
+                    previews.append(' · '.join(x for x in (role,outfit,action,face) if x))
+            return dict(text=text,people=previews,fragments=fragments)
+        except ValueError as exc:
+            return dict(error=str(exc))
+
+    def favorites(self,name=None):
+        with self._lock:
+            keys=set(studio.read_json(studio.FAVORITES,[]))
+            if name:
+                gallery_file(name)
+                keys.symmetric_difference_update(['历史/'+name])
+                studio.write_json(studio.FAVORITES,sorted(keys))
+            return [k[3:] for k in keys if k.startswith('历史/')]
+
+    def recycle(self,name,stamp):
+        from send2trash import send2trash
+        path=gallery_file(name)
+        if str(path.stat().st_mtime_ns)!=stamp:
+            raise ValueError('图片已变化，请重新确认')
+        send2trash(str(path))
+
+    def folder(self):
+        a.OUTPUT.mkdir(parents=True,exist_ok=True)
+        os.startfile(a.OUTPUT)
+
+    def bind_pack(self,key,name,amount,word):
+        tag=CAT['角色'][key]
+        bindings=studio.read_json(a.BINDINGS,{})
+        if name:
+            if name not in local_packs():
+                raise ValueError("找不到此增强包")
+            bindings[tag]=dict(lora=name,strength=amount,trigger=word)
+        else:
+            bindings.pop(tag,None)
+        studio.write_json(a.BINDINGS,bindings)
+        return bindings
+
+    def cover(self,key,name):
+        if key not in CAT['角色']:
+            raise ValueError("请选择角色")
+        covers=studio.read_json(studio.COVERS,{})
+        covers['角色/'+key]=gallery_file(name).name
+        studio.write_json(studio.COVERS,covers)
+        return covers
+
+    def examples(self):
+        by_tag={tag.lower():name for name,tag in CAT['角色'].items()}
+        result={}
+        for p in studio.pictures(a.OUTPUT)[:600]:
+            text=studio.info(p)[0].lower()
+            if 'distinct people' in text or 'solo' not in text:
+                continue
+            for part in text.split(',')[:24]:
+                key=by_tag.get(part.strip().split(' \\(')[0])
+                if key:
+                    result.setdefault('角色/'+key,p.name)
+                    break
+        return result
+
+    def add_person(self,fields):
+        try:
+            a.save_character(*(f.strip() for f in fields))
+            CAT['角色']=a.character_catalog()
+            return dict(key='自定义 · '+fields[0].strip(),people=CAT['角色'])
+        except Exception as exc:
+            return dict(error=str(exc))
+
+    def tidy(self,text,multi):
+        return a.tidy_prompt(text,multi=multi)
+
+    def setup(self):
+        from importlib.util import find_spec
+        models=a.INSTALL/'models'
+        diffusion=models/'diffusion_models'
+        checks={
+            '快速预览': (diffusion/a.FAST_MODEL).is_file(),
+            '精细插画': (diffusion/a.FINE_MODEL).is_file(),
+            '文本编码': (models/'text_encoders'/'qwen_3_06b_base.safetensors').is_file(),
+            '图像解码': (models/'vae'/'qwen_image_vae.safetensors').is_file(),
+            '参考图': (diffusion/a.REFERENCE_MODEL).is_file() and (LORAS/a.REFERENCE_ADAPTER).is_file()
+                  and (a.INSTALL/'custom_nodes'/'snapref'/'__init__.py').is_file(),
+            '中文翻译': (a.TRANSLATOR/'config.json').is_file() and bool(find_spec('transformers')),
+            '面部细化': (ROOT/'detectors'/'face.onnx').is_file() and bool(find_spec('onnxruntime')),
+            '手部修复': (ROOT/'detectors'/'hand.onnx').is_file() and bool(find_spec('onnxruntime'))
+        }
+        return dict(checks=checks,root=str(a.INSTALL),guide=(ROOT/'README.md').read_text('utf8'))
+
+    def guide_link(self,url):
+        import webbrowser
+        if url in re.findall(r"\]\((https://[^)]+)\)",(ROOT/'README.md').read_text('utf8')):
+            webbrowser.open(url)
+
+    def classic(self):
+        subprocess.Popen([sys.executable,str(ROOT/'anima_prompt.py'),'--classic'],cwd=ROOT,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def tool(self,kind,name):
+        if kind=='edit':
+            gallery_file(name)
+        elif kind=='crop':
+            if not self._ref.get(name):
+                raise ValueError('请选择参考图')
+        elif kind!='packs':
+            raise ValueError('未知工具')
+        with TemporaryDirectory() as tmp:
+            result=Path(tmp)/'result.json'
+            subprocess.run([sys.executable,str(ROOT/'desktop_tools.py'),kind,name,str(result)],cwd=ROOT,
+                           creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+            return studio.read_json(result,{})
+
+    def status(self,revision,refresh):
+        if refresh:
+            files=[(str(t),p.name) for t,p in studio.picture_index(a.OUTPUT)]
+            if files!=self._list:
+                self._index+=1
+                self._list=files
+        with self._lock:
+            return dict(revision=self._index, files=self._list if revision!=self._index else None,
+                        current=self._active.copy() if self._active else None, pending=[j[0].copy() for j in self._pending],
+                        recent=list(self._recent), output=self._output)
+
+    def control(self,num,action):
+        with self._lock:
+            if self._active and num==self._active['id']:
+                if action=='stop':
+                    self._active['stop']=True
+                return
+            for item in list(self._pending):
+                if item[0]['id']==num:
+                    self._pending.remove(item)
+                    if action=='top':
+                        self._pending.appendleft(item)
+                    break
+
+    def submit(self,d):
+        try:
+            prompt,fragments,cast=prepare(d)
+            ref=self._ref.get(d.get('reference')) if not cast else None
+            if d.get('reference') and not cast and (not ref or not ref.exists()):
+                raise ValueError('参考图已移动，请重新选择')
+            if ref and d['pack']:
+                raise ValueError('参考图和全图增强包请保留一个')
+            if not d.get('seed'):
+                d['seed']=str(random.randrange(2**48))
+            with self._lock:
+                self._serial+=1
+                title='、'.join(row[0].split(' · ')[-1] for row in d['cast']) if cast else d['choices'].get('角色','')
+                job=dict(id=self._serial,title=title or prompt[:36],count=d['count'],message='正在准备',step=0)
+                self._pending.append((job,d,prompt,fragments,cast,ref))
+                if self._active is None:
+                    self._next()
+            return {'id':job['id']}
+        except Exception as exc:
+            return {'error':str(exc)}
+
+    def _next(self):
+        if self._pending:
+            item=self._pending.popleft()
+            self._active=item[0]
+            threading.Thread(target=self._work,args=item,daemon=True).start()
+        else:
+            self._active=None
+
+    def _work(self,job,d,prompt,fragments,cast,ref):
+        def report(message):
+            step=re.search(r'采样 (\d+)/(\d+) 步',message)
+            with self._lock:
+                job.update(message=message,step=int(step[1])*100/int(step[2]) if step else 0)
+        try:
+            settings=dict(mode=d['mode'],preset=d['preset'],regional=d['regional'],enhance=d['enhance'],
+                          face=d['face'],hand=d['hand'],export=d['export'],lora=d['pack'] or '关闭',
+                          strength=d['strength'],trigger=d['trigger'],ref_mode=d['refMode'],fidelity=d['fidelity'])
+            bindings=studio.read_json(a.BINDINGS,{})
+            repairs=[k for k in ('face','hand') if d[k]]
+            if any(not (ROOT/'detectors'/f'{k}.onnx').is_file() for k in repairs):
+                raise ValueError('请先安装细化检测模型，或取消对应选项')
+            faces=[bindings.get(person[0]) for person in cast] if d['face'] else []
+            for i in range(d['count']):
+                if i and job.get('stop'):
+                    break
+                job['position']=i+1
+                seed=(int(d['seed'])+i)%2**64
+                recipe=dict(prompt=prompt,fragments=fragments,seed=seed,choices=d['choices'],settings=settings,
+                            multi=bool(cast),cast=d['cast'] if cast else [],interaction=d['interaction'],
+                            reference=str(ref or ''),focus=d.get('focus'),compiled=d.get('compiled',False),
+                            face_bindings={p[0]:b for p,b in zip(cast,faces)},description=d['text'])
+                result=a.generate(prompt,report,d['mode'],seed=seed,cast=cast,interaction=d['interaction'],
+                    preset=d['preset'],regional=d['regional'],enhance=d['enhance'],repairs=repairs,
+                    reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
+                    fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
+                    trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
+                    on_original=lambda p:recipe.update(original=p.name))
+                recipe['image_stamp']=result.stat().st_mtime_ns
+                studio.write_json(studio.recipe_path(result),recipe)
+                self._output=dict(id=job['id'],index=i,name=result.name)
+            job.update(message='已停止' if job.get('stop') else '已保存',step=100)
+        except Exception as exc:
+            job.update(error=True,message=str(exc)[:400])
+        finally:
+            with self._lock:
+                self._recent.appendleft(job)
+                self._next()
+
+
+def launch(test=None):
+    ui=Desktop()
+    html=(ROOT/'ui.html').read_text('utf8')
+    for filename in ('ui.css','ui.js'):
+        html=html.replace('{{'+filename+'}}',(ROOT/filename).read_text('utf8'))
+    import ctypes
+    screen=ctypes.windll.user32.GetSystemMetrics
+    width=max(970,min(1430,screen(0)-60))
+    height=max(680,min(940,screen(1)-86))
+    ui._window=webview.create_window('NekoCanvas   ·   v1.2',html=html,js_api=ui,width=width,height=height,
+                       min_size=(970,680),background_color='#fffdf9',text_select=True)
+    def closing():
+        if ui._active or ui._transfer.locked():
+            return ui._window.create_confirmation_dialog('退出 NekoCanvas','还有任务在运行，退出会中断队列或下载。确定退出？')
+    ui._window.events.closing+=closing
+    webview.start(test,ui,gui='edgechromium')

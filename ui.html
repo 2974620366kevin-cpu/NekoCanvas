@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'self'">
+<title>NekoCanvas</title><style>{{ui.css}}</style></head><body>
+<svg style="display:none"><defs>
+<symbol id="cat" viewBox="0 0 64 64"><path d="M10 30Q7 6 12 7Q17 7 26 16Q32 14 39 16Q52 4 54 8Q57 12 54 30C65 56 41 57 32 57S-1 56 10 30Z" fill="#fff4e7" stroke="#392f41" stroke-width="2.6"/><path fill="#ff9d9e" d="M14 22L13 12L21 19ZM44 18L52 12L51 23Z"/><path d="M19 32v4m25-4v4M27 40q3 4 5 0q2 4 5 0" fill="none" stroke="#423242" stroke-width="3.3" stroke-linecap="round"/><path fill="#fa8891" d="M29 37h6l-3 4z"/><ellipse fill="#ffafad" cx="16" cy="41" rx="5" ry="2.9"/><ellipse fill="#ffafad" cx="47" cy="41" rx="5" ry="2.9"/><path d="M41 15Q40 4 47 10L51 14Q63 10 60 17L58 24Q56 29 49 21Q38 24 41 15Z" fill="#f57480" stroke="#483341" stroke-width="2"/><circle cx="50" cy="17" r="3.4" fill="#ffce83" stroke="#483341" stroke-width="1.6"/></symbol>
+</defs></svg>
+<header><div class="brand"><svg viewBox="0 0 64 64"><use href="#cat"/></svg>Neko<span>Canvas</span></div>
+<div class="crumb">创作空间 <i data-i="right"></i><b id="pageTitle">画布</b></div>
+<div class="grow"></div><div id="engine"><em></em>本地运行</div><button onclick="openQueue()" id="qButton"><i data-i="queue"></i>生成队列 <b id="qty">0</b></button><button title="设置与帮助" onclick="settings()" class="icon"><i data-i="gear"></i></button></header>
+<div class="layout">
+<nav id="rail">
+<button class="nav on" id="home" onclick="go('home')"><i data-i="canvas"></i>画布</button>
+<button class="nav" id="album" onclick="go('album')"><i data-i="photos"></i>图库</button>
+<button class="nav" id="stars" onclick="go('stars')"><i data-i="heart"></i>收藏</button>
+<hr><button class="nav" onclick="picker('角色')"><i data-i="person"></i>角色</button>
+<button class="nav" onclick="openPacks()"><i data-i="box"></i>增强包</button>
+<div class="grow"></div>
+<button class="nav" onclick="call('folder')"><i data-i="folder"></i>目录</button>
+<button class="nav" onclick="settings()"><i data-i="gear"></i>设置</button>
+</nav>
+<main>
+<div id="workspace">
+<section id="stage">
+<div class="stagebar"><div id="filename"></div><div class="grow"></div>
+<button class="glass" id="compare" onclick="chooseCompare()" title="选择另一张图进行对比"><i data-i="compare"></i>对比</button>
+<button class="glass" onclick="wide()" id="expand" title="专注模式 · F"><i data-i="expand"></i></button></div>
+<div id="viewport"><div id="art"><img id="photo" draggable="false"><img id="before" draggable="false"><div id="divider"></div></div>
+<div id="blank"><svg viewBox="0 0 64 64"><use href="#cat"/></svg><h1>今天，想画什么？</h1><p>输入灵感，或从喜欢的角色开始。</p><button onclick="example()">试试示例</button></div></div>
+<div id="zoom"><button title="缩小" onclick="scale(.8)"><i data-i="minus"></i></button><button title="适应画布" id="ratio" onclick="fit()">适应</button><button title="放大" onclick="scale(1.25)"><i data-i="plus"></i></button><span></span><button title="原始比例" onclick="scale(1,true)">1:1</button><button title="适应画布" onclick="fit()"><i data-i="fit"></i></button></div>
+<div id="compareHint" hidden>拖动分界线查看差异　·　Esc 结束</div>
+</section>
+<section id="strip"><div class="bar"><b>最近作品</b><small id="total"></small><div class="grow"></div><button onclick="go('album')">全部作品 <i data-i="right"></i></button></div><div id="film"></div></section>
+</div>
+<section hidden id="gallery"><div class="bar"><h2 id="galleryTitle">作品图库</h2><div class="grow"></div><input type="search" placeholder="搜索角色、文件或提示词" id="filter"></div><div id="masonry"></div><button id="more" onclick="galleryLimit+=32;gallery()">加载更多</button></section>
+</main>
+<aside>
+<div id="controls">
+<div class="bar"><h2>创作设置</h2><div class="grow"></div><button onclick="resetForm()" class="quiet"><i data-i="reset"></i>重置</button></div>
+<div class="seg" id="mode"></div>
+<div class="bar caption"><b>画面描述</b><div class="grow"></div><button id="tidy" onclick="tidy()"><i data-i="wand"></i>整理提示词</button></div>
+<div id="writing"><textarea id="input" rows="4" placeholder="描述你想画的场景、动作和光线…&#10;也可以在下方挑选角色和画风。"></textarea><div class="bar"><button class="quiet" onclick="example()">填入示例</button><button class="quiet" onclick="review()">检查描述</button><div class="grow"></div><small id="length">0 字</small></div></div>
+<div id="cast"></div>
+<div class="caption bar"><b>灵感预设</b><div class="grow"></div><button class="quiet" onclick="clearChoices()">清空</button></div>
+<div id="choices"></div>
+<div class="extras" id="extras"></div>
+<div class="caption bar"><b>画质</b><div class="grow"></div><small id="resolution"></small></div>
+<div class="seg" id="quality"></div>
+<button id="advBtn" onclick="advanced()"><i data-i="sliders"></i>高级设置<span class="grow"></span><small id="currentOpts"></small><i data-i="right"></i></button>
+</div>
+<footer><div id="progress" hidden><div></div><p></p></div><div class="bar"><div id="count"><button onclick="count(-1)">−</button><b id="amount">1 张</b><button onclick="count(1)">+</button></div><button id="generate" onclick="generate()"><i data-i="spark"></i><span id="genLabel">生成图片</span><kbd>Ctrl ↵</kbd></button></div></footer>
+</aside>
+</div>
+<dialog id="dialog"><div class="bar"><h2 id="dialogTitle"></h2><div class="grow"></div><button class="icon" onclick="closeModal()"><i data-i="x"></i></button></div><div id="inside"></div></dialog>
+<div id="toast" hidden></div><script>{{ui.js}}</script></body></html>
