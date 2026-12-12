@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+local.json
+anima-characters.json
+generated/
+.venv/
+*.safetensors

@@ -1,0 +1,1165 @@
+import argparse
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+from queue import Empty, SimpleQueue
+import random
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from quality import refine, regional_guidance
+
+from anima_presets import (
+    ACTIONS, ANIME_CHARACTERS, ANIME_SERIES, DEFAULT_HOSIERY, EXPRESSIONS, EXTRA_CHARACTERS, FACIAL_DETAILS,
+    HOSIERY, KYOANI_CHARACTERS, KYOANI_SERIES, OUTFITS, SCENES, STYLES,
+)
+
+
+ROOT = Path(__file__).resolve().parent
+CONFIG = ROOT / "local.json"
+settings = json.loads(CONFIG.read_text(encoding="utf-8-sig")) if CONFIG.exists() else {}
+INSTALL = Path(settings.get("comfy", ROOT / "ComfyUI"))
+OUTPUT = Path(settings.get("output", ROOT / "generated" / "anima"))
+LOG = OUTPUT / "comfyui.log"
+REFERENCE_INPUT = OUTPUT.parent / ".anima-reference-input"
+CHARACTER_LIBRARY = Path(__file__).resolve().with_name("anima-characters.json")
+PORT = int(settings.get("port", 8192))
+ADDRESS = f"http://127.0.0.1:{PORT}"
+TRANSLATOR = INSTALL / "prompt-translation" / "opus-mt-zh-en"
+FAST_MODEL = "anima-turbo-v1.1.safetensors"
+FINE_MODEL = "anima-aesthetic-v1.1.safetensors"
+REFERENCE_MODEL = "anima-base-v1.0.safetensors"
+REFERENCE_ADAPTER = "snapref_v2s_pre1_fp8.safetensors"
+REFERENCE_MODES = {"角色": "char", "角色和画风": "cs", "仅画风": "style"}
+POSITIVE_DEFAULT = (
+    "masterpiece, best quality, score_9, score_8, score_7, year 2025, newest, highres, "
+    "absurdres, very aesthetic, scenery"
+)
+NEGATIVE_DEFAULT = (
+    "worst quality, low quality, early, old, score_1, score_2, score_3, cartoon, graphic, "
+    "painting, crayon, graphite, abstract, glitch, deformed, mutated, ugly, disfigured, "
+    "long body, bad anatomy, bad hands, missing fingers, extra fingers, extra digits, "
+    "fewer digits, cropped, very displeasing, artist name, blurry, jpeg artifacts, lowres, censor"
+)
+FAST = "快速预览"
+FINE = "精细插画"
+RECOMMENDED = "Anima 推荐"
+CUSTOM = "我的原有预设"
+CHARACTER_QUALIFIERS = {
+    ("rem", "re:zero"): "re:zero",
+    ("ram", "re:zero"): "re:zero",
+    ("emilia", "re:zero"): "re:zero",
+    ("violet evergarden", "violet evergarden"): "character",
+    ("tooru", "kobayashi-san chi no maidragon"): "maidragon",
+    ("kobayashi", "kobayashi-san chi no maidragon"): "maidragon",
+    ("elma", "kobayashi-san chi no maidragon"): "maidragon",
+    ("power", "chainsaw man"): "chainsaw man",
+    ("makima", "chainsaw man"): "chainsaw man",
+    ("denji", "chainsaw man"): "chainsaw man",
+    ("rupa", "girls band cry"): "girls band cry",
+}
+
+CHARACTERS = (
+    ("togawa sakiko", "bang dream!", ("丰川祥子", "豐川祥子", "sakiko togawa"),
+     "long pale blue hair, side braids, low black hair ribbons, amber eyes"),
+    ("chihaya anon", "bang dream!", ("千早爱音", "千早愛音", "anon chihaya"),
+     "long pastel pink hair, light gray eyes"),
+    ("nagasaki soyo", "bang dream!", ("长崎素世", "長崎素世", "長崎そよ", "soyo nagasaki"),
+     "long light brown hair, blue eyes"),
+    ("wakaba mutsumi", "bang dream!", ("若叶睦", "若葉睦", "mutsumi wakaba"),
+     "long pale mint-green hair, golden eyes"),
+    ("misumi uika", "bang dream!", ("三角初华", "三角初華", "uika misumi"),
+     "shoulder-length blonde hair with pink tips, violet eyes"),
+    ("yahata umiri", "bang dream!", ("八幡海铃", "八幡海鈴", "巴潘海玲", "八幡海玲", "umiri yahata"),
+     "shoulder-length black hair with outward tips, side-swept bangs, sharp turquoise eyes"),
+    ("shiina taki", "bang dream!", ("椎名立希", "追名丽西", "追名立希", "taki shiina"),
+     "long dark hair with a purple tint, violet eyes, beauty mark under her left eye"),
+    ("takamatsu tomori", "bang dream!", ("高松灯", "高松燈", "tomori takamatsu"),
+     "short ash-gray bob, long side bangs, muted rose-gold eyes"),
+    ("amiya", "arknights", ("阿米娅", "阿米婭", "阿米亚", "アーミヤ"),
+     "long brown hair, blue eyes, two tall upright brown rabbit-like ears with dark tips"),
+    ("exusiai", "arknights", ("能天使", "蕾缪乐", "蕾繆樂", "エクシア"),
+     "short red hair, amber eyes, floating luminous halo, detached angular luminous wings"),
+    ("lemuen", "arknights", ("蕾缪安", "蕾繆安", "雷妙安", "雷缪安", "レミュアン"),
+     "long pale pink hair, rose-colored eyes, floating halo"),
+) + EXTRA_CHARACTERS + KYOANI_CHARACTERS + ANIME_CHARACTERS
+VISUAL_TERMS = (
+    ("振袖", "日本长袖和服", "long-sleeved furisode kimono"),
+    ("巫女服", "日本神社的白色上衣和红色长裙", "shrine maiden outfit, white kosode and red hakama"),
+    ("正面全身", "从正面看到整个人，包括脚", "front view, full body, feet fully in frame"),
+    ("脚下留空", "脚下留空", "visible ground below both feet"),
+    ("紫藤", "紫藤", "wisteria blossoms"),
+    ("折扇", "可以折叠的扇子", "folding fan"),
+    ("斑驳光影", "树叶间的阳光和阴影", "dappled sunlight"),
+)
+SHORT_PHRASES = {
+    "正面全身": "front view, full body",
+    "鞋子完整入镜": "both shoes fully visible",
+    "脚下留空": "visible ground below both feet",
+    "深蓝色风衣": "navy trench coat",
+    "棕色短靴": "brown ankle boots",
+    "左手垂握收拢的黄伞": "her left hand grips a closed yellow umbrella pointed toward the ground",
+    "右手把红书抱在胸前": "her right hand holds a red book against her chest",
+    "雨后石板街": "wet cobblestone street after rain",
+}
+
+
+@lru_cache(maxsize=1)
+def load_translator():
+    from transformers import MarianMTModel, MarianTokenizer
+
+    tokenizer = MarianTokenizer.from_pretrained(TRANSLATOR, local_files_only=True)
+    model = MarianMTModel.from_pretrained(TRANSLATOR, local_files_only=True)
+    return tokenizer, model
+
+
+def translate_caption(text, report):
+    if not re.search(r"[\u3400-\u9fff]", text):
+        return text
+    import torch
+
+    report("正在本地整理中文提示词…")
+    tokenizer, model = load_translator()
+    tokens = tokenizer(text, return_tensors="pt")
+    if tokens.input_ids.shape[-1] > 512:
+        raise ValueError("提示词太长，请把人物、服装、动作和场景浓缩为几句。")
+    with torch.inference_mode():
+        output = model.generate(**tokens)
+    return tokenizer.decode(output[0], skip_special_tokens=True)
+
+
+def load_character_library():
+    try:
+        return json.loads(CHARACTER_LIBRARY.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def save_character(name, english, series, features):
+    if not all((name, english, series, features)):
+        raise ValueError("请填写角色名、英文名、作品和辨识特征。")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 ._'’\-]*", english):
+        raise ValueError("英文名请填拉丁字母拼写，例如 Shiina Taki。")
+    library = load_character_library()
+    library[name] = {"english": " ".join(english.lower().replace("_", " ").split()),
+                     "series": series, "features": features}
+    pending = CHARACTER_LIBRARY.with_suffix(".json.tmp")
+    pending.write_text(json.dumps(library, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    pending.replace(CHARACTER_LIBRARY)
+
+
+def character_tag(name, series):
+    qualifier = series if series in ("arknights", "wuthering waves") else CHARACTER_QUALIFIERS.get((name, series))
+    # ComfyUI otherwise reads parentheses as prompt weighting syntax.
+    return rf"{name} \({qualifier}\)" if qualifier else name
+
+
+def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED):
+    matched_characters = {}
+    descriptions = []
+    profiles = {}
+    for name, profile in load_character_library().items():
+        profiles.setdefault(profile["english"], (profile["series"], [], profile["features"]))[1].append(name)
+    for character, series, aliases, features in CHARACTERS:
+        if character in profiles:
+            profiles[character][1].extend(aliases)
+        else:
+            profiles[character] = (series, aliases, features)
+    alias_index = {}
+    for character, (series, aliases, features) in profiles.items():
+        for name in (character, *aliases):
+            alias_index.setdefault(name.casefold(), (character, series, features))
+    variants = []
+    for name in sorted(alias_index, key=len, reverse=True):
+        escaped = re.escape(name)
+        if name == "power":
+            escaped = r"(?m:^[ \t]*power(?=[ \t]*(?:$|,|，)))"
+        elif name.isascii():
+            escaped = rf"(?a:(?<![a-z0-9]){escaped}(?![a-z0-9]))"
+        elif len(name) == 1:
+            escaped = rf"(?<!\w){escaped}(?!\w)"
+        variants.append(escaped)
+
+    def replace_alias(match):
+        profile = alias_index.get(match[0].strip().casefold())
+        if profile is None:
+            return match[0]
+        character = profile[0]
+        matched_characters.setdefault(character, profile)
+        return character.title()
+
+    # Match each mention once so an alter name cannot also select its base operator.
+    prompt = re.sub("|".join(variants), replace_alias, prompt, flags=re.IGNORECASE)
+    characters = list(matched_characters.values())
+    prompt = prompt.replace("明日方舟", "Arknights").replace("邦邦", "BanG Dream!").replace("鸣潮", "Wuthering Waves")
+    if re.search(r"[\u3400-\u9fff]", prompt):
+        lines = [line.strip() for line in prompt.splitlines() if line.strip()]
+        english_lines = [line for line in lines if not re.search(r"[\u3400-\u9fff]", line)]
+        chinese_text = "\n".join(line for line in lines if re.search(r"[\u3400-\u9fff]", line))
+        clauses = [part.strip() for part in re.split(r"[，。；\n]+", chinese_text) if part.strip()]
+        exact = []
+        remaining = []
+        for part in clauses:
+            if part in SHORT_PHRASES:
+                exact.append(SHORT_PHRASES[part])
+            else:
+                remaining.append(part)
+        prompt = "，".join(remaining)
+        descriptions.extend(exact)
+        for term, phrasing, description in VISUAL_TERMS:
+            if term in prompt and not re.search(r"(?:不要|不穿|不拿|没有|避免)[^，。；,.;]{0,8}" + term, prompt):
+                descriptions.append(description)
+                prompt = prompt.replace(term, phrasing)
+        prompt = ", ".join(filter(None, (*english_lines, translate_caption(prompt, report))))
+    if mode == FINE and reference_mode not in ("cs", "style") and preset == CUSTOM:
+        descriptions.append(
+            "painterly anime illustration, softly blended shadows, subtle reflected colors, "
+            "fine fabric textures, soft edges in the background, atmospheric depth"
+        )
+    quality = POSITIVE_DEFAULT if preset == CUSTOM else (
+        "masterpiece, best quality" if mode == FINE and not reference_mode else "masterpiece, best quality, score_7"
+    )
+    tags = [quality, "safe"]
+    if len(characters) == 1 and not re.search(
+            r"\b(?:couple|group|duo|crowd|people|friends|together|[2-9](?:girls|boys))\b", prompt, re.I):
+        tags.append("solo")
+    if "full body" in prompt.lower() or any("full body" in term for term in descriptions):
+        tags.extend(["full body", "feet in frame"])
+    if characters and reference_mode not in ("cs", "char"):
+        characters = [(name, translate_caption(series, report).strip(".。").lower(),
+                       translate_caption(features, report).strip(".。")) for name, series, features in characters]
+        tags.extend(character_tag(name, series) for name, series, _ in characters)
+        tags.extend(dict.fromkeys(series for _, series, _ in characters))
+        if len(characters) == 1:
+            tags.append(characters[0][2])
+    tags.append("anime illustration")
+    tags.extend(dict.fromkeys(descriptions))
+    caption = prompt.strip(" ,，.。")
+    if len(characters) > 1 and reference_mode not in ("cs", "char"):
+        profiles = [f"{name.title()} has {features}." for name, _, features in characters]
+        caption = " ".join([*profiles, caption]).strip()
+    return ", ".join(tags) + (f". {caption}" if caption else "") + ". No text, logo, or watermark."
+
+
+def negative_prompt(mode, reference_mode, preset):
+    if preset == CUSTOM:
+        return NEGATIVE_DEFAULT
+    terms = "worst quality, low quality, blurry, jpeg artifacts, chromatic aberration, bad anatomy, text, watermark"
+    if mode == FINE and not reference_mode:
+        return terms
+    return terms + ", score_1, score_2, score_3"
+
+
+def request(route, data=None):
+    body = json.dumps(data).encode() if data is not None else None
+    req = Request(ADDRESS + route, body, {"Content-Type": "application/json"})
+    try:
+        with urlopen(req, timeout=5) as response:
+            return json.load(response)
+    except HTTPError as error:
+        if route != "/prompt":
+            raise
+        details = json.load(error)
+        fault = details.get("error", {})
+        messages = [issue.get("message", "") + " " + issue.get("details", "")
+                    for node in details.get("node_errors", {}).values()
+                    for issue in node.get("errors", [])]
+        raise RuntimeError("\n".join([fault.get("message", "生成任务提交失败"), *messages])) from error
+
+
+def start_comfy(report):
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    REFERENCE_INPUT.mkdir(parents=True, exist_ok=True)
+    try:
+        request("/system_stats")
+        return
+    except URLError:
+        pass
+    report("正在启动本地 ComfyUI…")
+    with LOG.open("ab") as log:
+        process = subprocess.Popen(
+            [
+                str(INSTALL / ".venv" / "Scripts" / "python.exe"),
+                "-u", "main.py", "--listen", "127.0.0.1", "--port", str(PORT),
+                "--offline", "--disable-all-custom-nodes", "--disable-auto-launch",
+                "--whitelist-custom-nodes", "snapref",
+                "--output-directory", str(OUTPUT),
+                "--input-directory", str(REFERENCE_INPUT),
+            ],
+            cwd=INSTALL, stdout=log, stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    for _ in range(90):
+        if process.poll() is not None:
+            raise RuntimeError(f"ComfyUI 启动失败，请查看日志\n{LOG}")
+        try:
+            request("/system_stats")
+            return
+        except URLError:
+            time.sleep(1)
+    raise RuntimeError(f"ComfyUI 启动超时，请查看日志\n{LOG}")
+
+
+POSITIONS = {
+    2: ("left", "right"),
+    3: ("left", "center", "right"),
+    4: ("far left", "center left", "center right", "far right"),
+}
+INTERACTIONS = {
+    "各自动作": "",
+    "并肩散步": "walk side by side toward the viewer, full body, feet visible mid-stride on a quiet path",
+    "相视而笑": "turn toward each other and exchange smiles",
+    "一起比耶": "pose together for a photo, each making a peace sign",
+    "合影搭肩": "stand close together with arms around each other's shoulders",
+    "围桌喝茶": "sit together around a small table, each holding a teacup",
+    "一起看书": "lean in to read the same open book together",
+    "共赏烟花": "look up together at fireworks in the night sky",
+    "乐队合奏": "perform together on the same stage",
+    "一起奔跑": "run toward the viewer in a full-body shot, feet visible mid-stride",
+    "一起赏樱": "watch cherry blossom petals drift down together",
+}
+PAIR_ACTIONS = {
+    "双人 · 牵手散步": ("walking and holding the other person's hand", "walking hand in hand with the other person"),
+    "双人 · 击掌": ("raising one palm toward the right", "meeting the raised palm in a high five"),
+    "双人 · 递花": ("offering a bouquet to the person on the right", "reaching out to accept the bouquet"),
+    "双人 · 共撑一把伞": ("holding an open umbrella over both people", "walking close under the shared umbrella"),
+    "双人 · 钢琴伴唱": ("playing a grand piano", "singing beside the piano into a microphone"),
+    "双人 · 拍照": ("aiming a camera at the person on the right", "posing for the photographer on the left"),
+    "双人 · 送礼物": ("presenting a wrapped gift with both hands", "accepting the gift with both hands"),
+    "双人 · 整理围巾": ("adjusting the other person's scarf", "standing still while the scarf is adjusted"),
+}
+
+
+def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None):
+    profiles = {name: (series, features) for name, series, _, features in CHARACTERS}
+    for profile in load_character_library().values():
+        profiles[profile["english"]] = (profile["series"], profile["features"])
+    count = len(cast)
+    tags = [POSITIVE_DEFAULT if preset == CUSTOM else
+            ("masterpiece, best quality" if mode == FINE else "masterpiece, best quality, score_7"), "safe"]
+    descriptions = [f"Exactly {count} distinct people in one continuous wide scene, all faces visible."]
+    if interaction in ("并肩散步", "一起奔跑"):
+        motion = "walking" if interaction == "并肩散步" else "running"
+        tags.extend(["full body", "wide shot", motion, "feet in frame", "outdoors"])
+    if INTERACTIONS.get(interaction):
+        descriptions.append("They " + INTERACTIONS[interaction] + ".")
+    series_tags = []
+    for index, (name, action, expression, outfit) in enumerate(cast):
+        series, features = profiles[name]
+        series = translate_caption(series, report).strip(".。").lower()
+        tags.append(character_tag(name, series))
+        series_tags.append(series)
+        details = [translate_caption(features, report), outfit, expression]
+        if interaction in PAIR_ACTIONS:
+            action = PAIR_ACTIONS[interaction][index]
+        if not INTERACTIONS.get(interaction):
+            details.append(action)
+        position = POSITIONS[count][index]
+        if regions is not None:
+            regions.append(", ".join(filter(None, (character_tag(name, series), series, *details))))
+        descriptions.append(f"On the {position}, {name.title()}: " + ", ".join(filter(None, details)) + ".")
+    for line in prompt.splitlines():
+        if line.strip():
+            descriptions.append(translate_caption(line.strip(), report).rstrip(".。") + ".")
+    tags.extend(dict.fromkeys(series_tags))
+    return ", ".join(tags) + ". " + " ".join(descriptions) + " No text or watermark."
+
+
+def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
+             preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
+             regional=False, enhance=False, lora="", strength=0.65, export_size=0):
+    fine = mode == FINE
+    model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
+    if not (INSTALL / "models" / "diffusion_models" / model).is_file():
+        raise RuntimeError(f"模型尚未就绪：{model}")
+    if reference and not (INSTALL / "models" / "loras" / REFERENCE_ADAPTER).is_file():
+        raise RuntimeError(f"参考图模型尚未就绪：{REFERENCE_ADAPTER}")
+    active_reference = reference_mode if reference else None
+    regions = [] if regional and cast else None
+    positive = (group_prompt(prompt, cast, interaction, mode, report, preset, regions) if cast else
+                prepare_prompt(prompt, mode, report, active_reference, preset))
+    negative = negative_prompt(mode, active_reference, preset)
+    if cast:
+        negative += ", solo, identical twins, duplicate person, extra people, fused bodies, split screen, collage, letterbox bars"
+    if on_prompt:
+        on_prompt(positive + ("\n\n分区（从左到右）\n" + "\n".join(regions) if regions else ""), negative)
+    start_comfy(report)
+    report(f"正在生成{mode}，请稍候…")
+    workflow = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": model, "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {
+            "clip_name": "qwen_3_06b_base.safetensors", "type": "stable_diffusion", "device": "default",
+        }},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_vae.safetensors"}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {
+            "text": positive, "clip": ["2", 0],
+        }},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {
+            "text": negative, "clip": ["2", 0],
+        }},
+        "6": {"class_type": "EmptyLatentImage", "inputs": {
+            "width": 960 if fine else 768, "height": 1440 if fine else 1152, "batch_size": 1,
+        }},
+        "7": {"class_type": "KSampler", "inputs": {
+            "model": ["1", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0],
+            "seed": random.randrange(2**48) if seed is None else seed,
+            "steps": (30 if fine else 22) if reference else (32 if fine else 10),
+            "cfg": 4 if fine or reference else 1, "sampler_name": "euler",
+            "scheduler": "simple", "denoise": 1,
+        }},
+        "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
+        "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "NekoCanvas", "images": ["8", 0]}},
+    }
+    if cast:
+        workflow["6"]["inputs"].update(width=1440 if fine else 1152, height=960 if fine else 768)
+    if regions:
+        regional_guidance(workflow, regions)
+    if lora:
+        if reference:
+            raise ValueError("参考图使用 Anima Base，请先关闭额外的 LoRA。")
+        workflow["14"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["1", 0], "lora_name": lora, "strength_model": strength,
+        }}
+        workflow["7"]["inputs"]["model"] = ["14", 0]
+    if export_size:
+        workflow["15"] = {"class_type": "ImageScale", "inputs": {
+            "image": ["8", 0], "upscale_method": "lanczos", "crop": "disabled",
+            "width": export_size if cast else 0, "height": 0 if cast else export_size,
+        }}
+        workflow["9"]["inputs"]["images"] = ["15", 0]
+    if enhance and not reference:
+        refine(workflow)
+    if not reference:
+        return run_workflow(workflow)
+
+    from PIL import Image, ImageOps
+
+    report("正在根据参考图生成，可能比纯文字更慢…")
+    with TemporaryDirectory(prefix="reference-", dir=REFERENCE_INPUT) as directory:
+        image_path = Path(directory) / "reference.png"
+        with Image.open(reference) as image:
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            image.convert("RGB").save(image_path)
+        workflow["10"] = {"class_type": "LoadImage", "inputs": {
+            "image": image_path.relative_to(REFERENCE_INPUT).as_posix(),
+        }}
+        workflow["11"] = {"class_type": "SnapRef", "inputs": {
+            "model": ["1", 0], "clip": ["2", 0], "vae": ["3", 0], "image": ["10", 0],
+            "adapter": REFERENCE_ADAPTER, "mode": reference_mode, "ref_in_uncond": False,
+            "ref_megapixels": 0.55, "fidelity": 0.8,
+        }}
+        workflow["7"]["inputs"]["model"] = ["11", 0]
+        workflow["9"]["inputs"]["filename_prefix"] = "NekoCanvas_Ref"
+        if enhance:
+            refine(workflow)
+        return run_workflow(workflow)
+
+
+def run_workflow(workflow):
+    job = request("/prompt", {"prompt": workflow})["prompt_id"]
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        result = request(f"/history/{job}").get(job)
+        if result:
+            images = result.get("outputs", {}).get("9", {}).get("images", [])
+            if images:
+                saved = OUTPUT / images[0]["subfolder"] / images[0]["filename"]
+                if saved.is_file():
+                    return saved
+            for event, details in result.get("status", {}).get("messages", []):
+                if event == "execution_error":
+                    raise RuntimeError(details.get("exception_message", "Anima 生成失败"))
+            raise RuntimeError(f"本次任务没有保存图片，请查看日志\n{LOG}")
+        time.sleep(1)
+    raise RuntimeError(f"生成等待超时，请查看日志\n{LOG}")
+
+
+def draw_header_cat(parent, background):
+    canvas = tk.Canvas(parent, width=124, height=64, bg=background, highlightthickness=0, borderwidth=0)
+    outline = "#76578c"
+    fur = "#fcf0f7"
+    canvas.create_oval(9, 46, 115, 61, fill="#d9c5ed", outline="")
+    canvas.create_oval(48, 20, 104, 54, fill=fur, outline=outline, width=2)
+    tail = (75, 48, 92, 53, 111, 48, 114, 39, 107, 36)
+    canvas.create_line(*tail, smooth=True, fill=outline, width=10, capstyle="round")
+    canvas.create_line(*tail, smooth=True, fill="#efd9f3", width=6, capstyle="round")
+    canvas.create_polygon(23, 34, 23, 17, 26, 15, 39, 26, 48, 26, 60, 15,
+                          63, 18, 64, 35, fill=fur, outline=outline, width=2, joinstyle="round")
+    canvas.create_polygon(27, 20, 34, 27, 27, 30, fill="#e9aed0", outline="")
+    canvas.create_polygon(59, 20, 52, 27, 60, 30, fill="#e9aed0", outline="")
+    canvas.create_oval(19, 24, 67, 54, fill=fur, outline="")
+    canvas.create_line(25, 28, 17, 39, 24, 50, 35, 54, 50, 54, 62, 49, 70, 39, 62, 28,
+                       smooth=True, fill=outline, width=2, capstyle="round")
+    for x in (28, 49):
+        canvas.create_arc(x, 33, x + 8, 41, start=205, extent=130, style="arc", outline=outline, width=1.5)
+    for x in (24, 53):
+        canvas.create_oval(x, 41, x + 8, 45, fill="#edb6d2", outline="")
+    canvas.create_oval(40, 39, 46, 43, fill="#9b6184", outline="")
+    canvas.create_line(43, 43, 43, 46, fill=outline, width=1)
+    canvas.create_oval(48, 48, 64, 55, fill=fur, outline=outline, width=1.5)
+    for x, y, radius in ((78, 13, 4), (91, 6, 2)):
+        canvas.create_polygon(x, y - radius, x + radius, y, x, y + radius, x - radius, y,
+                              fill="#a37ab0", outline="")
+    return canvas
+
+
+def open_window():
+    from PIL import Image, ImageTk
+
+    background = "#f4effa"
+    surface = "#fffdfd"
+    ink = "#302543"
+    muted = "#61516e"
+    accent = "#a63f71"
+    font = "Microsoft YaHei UI"
+    root = tk.Tk()
+    root.title("NekoCanvas · v0.5")
+    root.geometry("962x770")
+    root.minsize(880, 740)
+    root.configure(bg=background)
+
+    styles = ttk.Style(root)
+    styles.theme_use("clam")
+    styles.configure("Studio.TButton", font=(font, 10), padding=(11, 7),
+                     background="#ebe7f8", foreground=ink, borderwidth=0)
+    styles.map("Studio.TButton", background=[("active", "#ddd5f7")],
+               foreground=[("disabled", "#736b82")])
+    styles.configure("Generate.TButton", font=(font, 11, "bold"), padding=(16, 9),
+                     background=accent, foreground=surface, borderwidth=0)
+    styles.map("Generate.TButton", background=[("disabled", "#e4deef"), ("active", "#893058")],
+               foreground=[("disabled", muted)])
+    styles.configure("Studio.TRadiobutton", background=surface, foreground=ink, font=(font, 11))
+    styles.map("Studio.TRadiobutton", background=[("active", "#f5f1ff")])
+    styles.configure("Studio.Horizontal.TProgressbar", background=accent, troughcolor="#e9e4f4",
+                     borderwidth=0, thickness=4)
+
+    def label(parent, text, size=10, *, color=ink, bg=surface, bold=False, wrap=0):
+        return tk.Label(parent, text=text, fg=color, bg=bg, anchor="w", justify="left",
+                        font=(font, size, "bold" if bold else "normal"), wraplength=wrap)
+
+    header_color = "#eaddfa"
+    header = tk.Frame(root, bg=header_color, padx=26, pady=13)
+    header.pack(fill="x")
+    draw_header_cat(header, header_color).pack(side="right")
+    title = tk.Frame(header, bg=header_color)
+    title.pack(side="left")
+    label(title, "NekoCanvas", 24, bg=header_color, bold=True).pack(anchor="w")
+    seed_text = tk.StringVar()
+    last_seed = tk.StringVar()
+    regional = tk.BooleanVar(value=False)
+    enhance = tk.BooleanVar(value=False)
+    lora = tk.StringVar(value="关闭")
+    strength = tk.DoubleVar(value=0.65)
+    sizes = {"原尺寸": 0, "长边 2K": 2048, "长边 4K": 3840}
+    export = tk.StringVar(value="原尺寸")
+
+    def quality_settings():
+        dialog = tk.Toplevel(root, bg=surface, padx=22, pady=18)
+        dialog.title("NekoCanvas · 画质与复现")
+        dialog.transient(root)
+        dialog.grab_set()
+        label(dialog, "构图与细节", 14, bold=True).pack(anchor="w")
+        for variable, caption_text in ((regional, "多人分区引导 · 按左右站位强化角色特征"),
+                                       (enhance, "高清细化 · 放大后再次采样，耗时更长")):
+            tk.Checkbutton(dialog, variable=variable, text=caption_text, font=(font, 10),
+                           bg=surface, fg=ink, activebackground=surface).pack(anchor="w", pady=4)
+        label(dialog, "导出尺寸（等比插值）", bold=True).pack(anchor="w", pady=(8, 3))
+        ttk.Combobox(dialog, values=tuple(sizes), textvariable=export, state="readonly").pack(fill="x")
+        label(dialog, "随机种子 · 留空读取新随机值", bold=True).pack(anchor="w", pady=(12, 3))
+        line = tk.Frame(dialog, bg=surface)
+        line.pack(fill="x")
+        ttk.Entry(line, textvariable=seed_text, width=22).pack(side="left")
+        ttk.Button(line, text="用上次种子", command=lambda: seed_text.set(last_seed.get()),
+                   state="normal" if last_seed.get() else "disabled").pack(side="left", padx=4)
+        ttk.Button(line, text="随机", command=lambda: seed_text.set(""), width=6).pack(side="left")
+        label(dialog, "Anima LoRA · 仅文字生图", bold=True).pack(anchor="w", pady=(12, 3))
+        folder = INSTALL / "models" / "loras"
+        files = sorted(str(path.relative_to(folder)) for path in folder.rglob("*.safetensors")
+                       if path.name != REFERENCE_ADAPTER)
+        ttk.Combobox(dialog, values=("关闭", *files), textvariable=lora, state="readonly").pack(fill="x")
+        tk.Scale(dialog, from_=0, to=1.5, resolution=0.05, orient="horizontal", variable=strength,
+                 label="LoRA 强度", bg=surface, highlightthickness=0).pack(fill="x")
+        ttk.Button(dialog, text="完成", command=dialog.destroy, style="Generate.TButton").pack(anchor="e", pady=(12, 0))
+
+    ttk.Button(header, text="画质与种子", command=quality_settings, style="Studio.TButton").pack(side="right", padx=12)
+    label(title, "选好角色和场景，画一张今天想看的图。", color=muted,
+          bg=header_color).pack(anchor="w", pady=(2, 0))
+
+    body = tk.Frame(root, bg=background, padx=20, pady=17)
+    body.pack(fill="both", expand=True)
+    body.columnconfigure(0, weight=1)
+    body.columnconfigure(1, minsize=310)
+    body.rowconfigure(0, weight=1)
+    editor = tk.Frame(body, bg=surface, padx=20, pady=15)
+    editor.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+    sidebar = tk.Frame(body, bg=surface, padx=16, pady=15)
+    sidebar.grid(row=0, column=1, sticky="nsew")
+
+    def open_character_library():
+        try:
+            library = load_character_library()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("角色词库", f"无法读取角色词库。\n{exc}", parent=root)
+            return
+        dialog = tk.Toplevel(root)
+        dialog.title("自定义角色")
+        dialog.transient(root)
+        dialog.configure(bg=surface, padx=18, pady=14)
+        label(dialog, "保存角色后，下次只要在提示词里写角色名。", color=muted).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        fields = [tk.StringVar() for _ in range(4)]
+        labels = ("角色名", "英文名或罗马字", "作品名", "辨识特征")
+        for index, (name, value) in enumerate(zip(labels, fields), start=1):
+            label(dialog, name).grid(row=index, column=0, sticky="w", padx=(0, 8), pady=4)
+            if index == 1:
+                names = ttk.Combobox(dialog, textvariable=value, values=sorted(library), width=37)
+                names.grid(row=index, column=1, sticky="ew", pady=4)
+            else:
+                ttk.Entry(dialog, textvariable=value, width=39).grid(row=index, column=1, sticky="ew", pady=4)
+        label(dialog, "特征可以写中文。建议填发型、瞳色、发饰等，换装要求留在提示词里。",
+              color=muted, wrap=420).grid(row=5, column=0, columnspan=2, sticky="w", pady=(7, 10))
+
+        def load_selected(_event):
+            profile = library[fields[0].get()]
+            for field, key in zip(fields[1:], ("english", "series", "features")):
+                field.set(profile[key])
+
+        def save():
+            try:
+                save_character(*(field.get().strip() for field in fields))
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("无法保存角色", str(exc), parent=dialog)
+                return
+            status.set(f"已保存「{fields[0].get().strip()}」")
+            refresh_character_options()
+            dialog.destroy()
+
+        names.bind("<<ComboboxSelected>>", load_selected)
+        ttk.Button(dialog, text="保存角色", command=save, style="Generate.TButton").grid(
+            row=6, column=1, sticky="e")
+        names.focus_set()
+
+    editor_header = tk.Frame(editor, bg=surface)
+    editor_header.pack(fill="x")
+    label(editor_header, "你想画什么？", 15, bold=True).pack(side="left")
+    multi = tk.BooleanVar(value=False)
+    tk.Checkbutton(editor_header, text="多人合绘", variable=multi, command=lambda: switch_mode(),
+                   font=(font, 10, "bold"), fg=accent, bg=surface, activebackground=surface,
+                   selectcolor="#f6e2ee").pack(side="left", padx=9)
+    ttk.Button(editor_header, text="自定义角色…", command=open_character_library,
+               style="Studio.TButton", width=0).pack(side="right")
+    hint = label(editor, "用右侧预设填词，也可以在这里补充动作、构图或光线。", color=muted, wrap=465)
+    hint.pack(anchor="w", pady=(3, 9))
+    field = tk.Frame(editor, bg="#f8f6fc")
+    field.pack(fill="both", expand=True)
+    entry = tk.Text(field, height=4, width=1, wrap="word", font=(font, 11),
+                    bg="#f8f6fc", fg=ink, insertbackground=accent, padx=11, pady=10,
+                    relief="flat", highlightthickness=1, highlightbackground="#ded6ed",
+                    highlightcolor=accent, undo=True)
+    entry.pack(side="left", fill="both", expand=True)
+    scroll = ttk.Scrollbar(field, orient="vertical", command=entry.yview)
+    scroll.pack(side="right", fill="y")
+    entry.configure(yscrollcommand=scroll.set)
+
+    reference = None
+    ref_mode = tk.StringVar(value="角色")
+    ref_name = tk.StringVar(value="未选择")
+    ref_details = tk.StringVar(value="直接写人物、服装和场景。")
+    fast_details = tk.StringVar(value="Anima Turbo v1.1  ·  768 × 1152")
+    fine_details = tk.StringVar(value="Anima Aesthetic v1.1  ·  960 × 1440")
+    reference_title = label(editor, "参考图（可选）", 12, bold=True)
+    reference_title.pack(anchor="w", pady=(13, 3))
+    reference_controls = tk.Frame(editor, bg=surface)
+    reference_controls.pack(fill="x")
+
+    def update_reference():
+        reference_type.configure(state="readonly" if reference else "disabled")
+        remove_reference.configure(state="normal" if reference else "disabled")
+        name = reference.name if reference else ""
+        ref_name.set(name if len(name) <= 30 else name[:27] + "…")
+        fast_details.set(("Anima Base + SnapRef" if reference else "Anima Turbo v1.1") + "  ·  768 × 1152")
+        fine_details.set(("Anima Base + SnapRef" if reference else "Anima Aesthetic v1.1") + "  ·  960 × 1440")
+        if reference:
+            ref_details.set(
+                "参考模式使用 Anima Base + SnapRef。"
+                + ("请在提示词里写角色和场景。" if ref_mode.get() == "仅画风" else "可直接描述新服装、动作和背景。")
+            )
+        else:
+            ref_details.set("直接写人物、服装和场景。")
+
+    def select_reference():
+        nonlocal reference
+        filename = filedialog.askopenfilename(parent=root, title="选择参考图",
+                                              filetypes=[("图片", "*.png *.jpg *.jpeg *.webp")])
+        if filename:
+            reference = Path(filename)
+            update_reference()
+
+    def clear_reference():
+        nonlocal reference
+        reference = None
+        update_reference()
+
+    ttk.Button(reference_controls, text="选择图片…", command=select_reference,
+               style="Studio.TButton").pack(side="left")
+    reference_type = ttk.Combobox(reference_controls, textvariable=ref_mode, values=list(REFERENCE_MODES),
+                                  width=13, state="disabled")
+    reference_type.pack(side="left", padx=7)
+    reference_type.bind("<<ComboboxSelected>>", lambda _: update_reference())
+    remove_reference = ttk.Button(reference_controls, text="移除", command=clear_reference,
+                                  state="disabled", style="Studio.TButton")
+    remove_reference.pack(side="left")
+    reference_info = label(editor, "", color=muted, wrap=425)
+    reference_info.configure(textvariable=ref_details)
+    reference_info.pack(anchor="w", pady=(2, 0))
+    file_info = label(reference_controls, "", color=muted)
+    file_info.configure(textvariable=ref_name)
+    file_info.pack(side="left", padx=5)
+
+    mode = tk.StringVar(value=FINE if (INSTALL / "models" / "diffusion_models" / FINE_MODEL).is_file() else FAST)
+    quality_title = label(editor, "画质", 12, bold=True)
+    quality_title.pack(anchor="w", pady=(13, 2))
+    for name, details in ((FAST, fast_details), (FINE, fine_details)):
+        ttk.Radiobutton(editor, text=name, variable=mode, value=name,
+                        style="Studio.TRadiobutton").pack(anchor="w")
+        model_info = label(editor, "", color=muted)
+        model_info.configure(textvariable=details)
+        model_info.pack(anchor="w", padx=(23, 0), pady=(0, 4))
+
+    buttons = tk.Frame(editor, bg=surface)
+    buttons.pack(fill="x", pady=(9, 0))
+    progress = ttk.Progressbar(editor, mode="indeterminate", style="Studio.Horizontal.TProgressbar")
+    progress.pack(fill="x", pady=(12, 3))
+    status = tk.StringVar(value="就绪")
+    status_line = label(editor, "", color=muted, wrap=430)
+    status_line.configure(textvariable=status)
+    status_line.pack(anchor="w")
+
+    label(sidebar, "图片预览", 13, bold=True).pack(anchor="w")
+    preview_title = tk.StringVar(value="示例 · 祥子和服")
+    caption = label(sidebar, "", color=muted)
+    caption.configure(textvariable=preview_title)
+    caption.pack(anchor="w", pady=(2, 6))
+    preview_width, preview_height = 260, 125
+    preview = tk.Canvas(sidebar, width=preview_width, height=preview_height, bg="#ece7f6", highlightthickness=0)
+    preview.pack()
+    label(sidebar, "英文预设", 13, bold=True).pack(anchor="w", pady=(11, 1))
+    label(sidebar, "选中即填入左侧，可以直接编辑。", color=muted).pack(anchor="w", pady=(0, 5))
+    picker = tk.Frame(sidebar, bg="#f8f2fb", padx=8, pady=4)
+    picker.pack(fill="x")
+    picker.columnconfigure(1, weight=1)
+    none = "不使用"
+    inserted = {}
+    character_options = {}
+
+    def set_fragment(category, value):
+        old = inserted.get(category)
+        text = entry.get("1.0", "end-1c")
+        lines = text.split("\n")
+        if old in lines:
+            index = lines.index(old)
+            entry.delete(f"{index + 1}.0", f"{index + 2}.0")
+        if value and value not in entry.get("1.0", "end-1c").split("\n"):
+            if entry.get("1.0", "end-1c").strip() and not entry.get("1.0", "end-1c").endswith("\n"):
+                entry.insert("end-1c", "\n")
+            entry.insert("end-1c", value)
+            entry.see("end")
+        inserted[category] = value
+
+    def add_picker(row, category, options, on_select=None):
+        label(picker, category, bg="#f8f2fb", bold=True).grid(row=row, column=0, padx=(0, 7), pady=1)
+        combo = ttk.Combobox(picker, values=(none, *options), state="readonly", width=20, height=16)
+        combo.set(none)
+        combo.grid(row=row, column=1, sticky="ew", pady=1)
+
+        def select(_):
+            value = options.get(combo.get(), "")
+            if on_select is None:
+                set_fragment(category, value)
+            else:
+                on_select(value)
+
+        combo.bind("<<ComboboxSelected>>", select)
+        return combo
+
+    def sync_hosiery():
+        value = HOSIERY.get(hosiery_picker.get(), DEFAULT_HOSIERY.get(outfit_picker.get(), ""))
+        if value != inserted.get("袜装", ""):
+            set_fragment("袜装", value)
+
+    def select_outfit(value):
+        set_fragment("服装", value)
+        sync_hosiery()
+
+    character_picker = add_picker(0, "角色", character_options)
+    scene_picker = add_picker(1, "场景", SCENES)
+    style_picker = add_picker(2, "画风", STYLES)
+    outfit_picker = add_picker(3, "服装", OUTFITS, select_outfit)
+    hosiery_picker = add_picker(4, "袜装", HOSIERY, lambda _: sync_hosiery())
+    action_picker = add_picker(5, "动作", ACTIONS)
+    expression_picker = add_picker(6, "表情", EXPRESSIONS)
+    facial_detail_picker = add_picker(7, "面部细节", FACIAL_DETAILS)
+
+    def refresh_character_options():
+        groups = {"bang dream!": "邦邦", "arknights": "方舟", "wuthering waves": "鸣潮", "genshin impact": "原神"}
+        groups.update((series, f"京阿尼/{title}") for series, title in KYOANI_SERIES.items())
+        groups.update(ANIME_SERIES)
+        order = {series: index for index, series in enumerate(groups)}
+        for tag, series, aliases, _ in sorted(CHARACTERS, key=lambda row: order.get(row[1], len(order))):
+            character_options[f"{groups.get(series, '动漫')} · {aliases[0]}"] = tag
+        try:
+            library = load_character_library()
+        except (OSError, ValueError):
+            library = {}
+        character_options.update((f"自定义 · {name}", profile["english"]) for name, profile in library.items())
+        character_picker.configure(values=(none, *character_options))
+        for row in cast_rows:
+            row[0].configure(values=tuple(character_options))
+
+    cast_rows = []
+    refresh_character_options()
+
+    styles.configure("Cast.TCombobox", postoffset=(0, 0, 180, 0))
+    panel = tk.Frame(editor, bg="#f8f2fb", padx=8, pady=6)
+    toolbar = tk.Frame(panel, bg="#f8f2fb")
+    toolbar.pack(fill="x")
+    count = tk.IntVar(value=2)
+    for size in POSITIONS:
+        tk.Radiobutton(toolbar, text=f"{size} 人", variable=count, value=size, indicatoron=False,
+                       bg="#eee5fa", fg=ink, selectcolor="#f3cce1", relief="flat", width=5,
+                       font=(font, 10), command=lambda: update_cast()).pack(side="left", padx=1)
+    interaction = ttk.Combobox(toolbar, state="readonly", width=17)
+    interaction.set("各自动作")
+    interaction.pack(side="right")
+    label(toolbar, "互动", bg="#f8f2fb").pack(side="right", padx=5)
+    table = tk.Frame(panel, bg="#f8f2fb")
+    table.pack(fill="x", pady=(4, 0))
+    for column, title_text in enumerate(("位置", "角色", "动作", "表情", "服装")):
+        label(table, title_text, bg="#f8f2fb", color=muted).grid(row=0, column=column, sticky="w")
+        table.columnconfigure(column, weight=(0, 5, 3, 3, 3)[column])
+    places = []
+    for index in range(4):
+        place = label(table, "", bg="#f8f2fb", color=accent, bold=True)
+        place.grid(row=index + 1, column=0, sticky="w", padx=(0, 4))
+        places.append(place)
+        row = []
+        for column, options in enumerate((character_options, ACTIONS, EXPRESSIONS, OUTFITS), 1):
+            values = tuple(options) if column == 1 else (none, *options)
+            box = ttk.Combobox(table, values=values, state="readonly", width=1, height=15,
+                               style="Cast.TCombobox")
+            box.set("选角色" if column == 1 else none)
+            box.grid(row=index + 1, column=column, sticky="ew", padx=2, pady=2)
+            row.append(box)
+        cast_rows.append(row)
+
+    def update_cast(_event=None):
+        size = count.get()
+        interaction.configure(values=(*INTERACTIONS, *(PAIR_ACTIONS if size == 2 else ())))
+        if interaction.get() not in interaction["values"]:
+            interaction.set("各自动作")
+        positions = {2: ("左", "右"), 3: ("左", "中", "右"), 4: ("左", "中左", "中右", "右")}
+        for index, row in enumerate(cast_rows):
+            if index < size:
+                places[index].configure(text=positions[size][index])
+                row[1].configure(state="readonly" if interaction.get() == "各自动作" else "disabled")
+            for widget in (places[index], *row):
+                if index < size:
+                    widget.grid()
+                else:
+                    widget.grid_remove()
+
+    interaction.bind("<<ComboboxSelected>>", update_cast)
+    update_cast()
+    shared = (scene_picker, style_picker)
+    individual = (character_picker, action_picker, expression_picker, outfit_picker)
+    drafts = {}
+    reference_widgets = (reference_title, reference_controls, reference_info)
+    group_tip = tk.Frame(sidebar, bg=surface)
+    label(group_tip, "快速加人", bold=True).pack(anchor="w")
+    search = ttk.Entry(group_tip)
+    search.pack(fill="x", pady=3)
+    matches = tk.Listbox(group_tip, height=4, font=(font, 9), relief="flat", bg="#f8f2fb",
+                         fg=ink, selectbackground=accent, exportselection=False)
+    matches.pack(fill="x")
+    label(group_tip, "搜角色名或作品，单击加入空位。\n互动会临时替代个人动作。", color=muted, size=9).pack(anchor="w")
+
+    def filter_cast(_event=None):
+        query = search.get().strip().casefold()
+        matches.delete(0, "end")
+        for choice, name in character_options.items():
+            if query in choice.casefold() or query in name.casefold():
+                matches.insert("end", choice)
+
+    def add_match(_event):
+        if not matches.curselection():
+            return
+        choice = matches.get(matches.curselection()[0])
+        people = [row[0] for row in cast_rows[:count.get()]]
+        if any(box.get() == choice for box in people):
+            status.set("这位角色已在画面中。")
+            return
+        for box in people:
+            if box.get() not in character_options:
+                box.set(choice)
+                search.delete(0, "end")
+                filter_cast()
+                search.focus_set()
+                status.set(f"已加入 {choice}")
+                return
+        status.set("站位已满，可增加人数或在左侧更换角色。")
+
+    search.bind("<KeyRelease>", filter_cast)
+    matches.bind("<<ListboxSelect>>", add_match)
+
+    def switch_mode():
+        enabled = multi.get()
+        current = entry.get("1.0", "end-1c")
+        drafts[not enabled] = (current, inserted.copy(), [box.get() for box in shared])
+        if enabled:
+            for widget in reference_widgets:
+                widget.pack_forget()
+            panel.pack(before=field, fill="x", pady=(0, 5))
+            entry.configure(height=2)
+            filter_cast()
+            hint.configure(text="从左到右选人，下方填写共同场景和构图。多人使用横图。")
+            group_tip.pack(after=picker, fill="x", pady=4)
+            example_button.configure(state="disabled")
+            if enabled not in drafts:
+                for box, source in zip(cast_rows[0], individual):
+                    if source.get() != none:
+                        box.set(source.get())
+                personal = {inserted.get(key) for key in ("角色", "动作", "服装", "表情", "袜装", "面部细节")}
+                common = "\n".join(line for line in current.splitlines() if line not in personal)
+                drafts[enabled] = (common, {k: v for k, v in inserted.items() if k in ("场景", "画风")},
+                                   [box.get() for box in shared])
+        else:
+            panel.pack_forget()
+            entry.configure(height=4)
+            group_tip.pack_forget()
+            example_button.configure(state="normal")
+            hint.configure(text="用右侧预设填词，也可以在这里补充动作、构图或光线。")
+            reference_title.pack(before=quality_title, anchor="w", pady=(13, 3))
+            reference_controls.pack(before=quality_title, fill="x")
+            reference_info.pack(before=quality_title, anchor="w", pady=(2, 0))
+        for child in picker.winfo_children():
+            if int(child.grid_info().get("row", -1)) in (1, 2):
+                continue
+            if enabled:
+                child.grid_remove()
+            else:
+                child.grid()
+        content, fragments, selections = drafts[enabled]
+        entry.delete("1.0", "end")
+        entry.insert("1.0", content)
+        entry.edit_reset()
+        inserted.clear()
+        inserted.update(fragments)
+        for box, selection in zip(shared, selections):
+            box.set(selection)
+        fast_details.set("Anima Turbo v1.1  ·  1152 × 768")
+        fine_details.set("Anima Aesthetic v1.1  ·  1440 × 960")
+        if not enabled:
+            update_reference()
+
+    preset = tk.StringVar(value=RECOMMENDED)
+    quality_row = tk.Frame(sidebar, bg=surface)
+    quality_row.pack(fill="x", pady=(6, 2))
+    label(quality_row, "质量词预设", 10, bold=True).pack(side="left", padx=(0, 7))
+    ttk.Combobox(quality_row, textvariable=preset, values=(RECOMMENDED, CUSTOM),
+                 state="readonly", width=19).pack(side="left", fill="x", expand=True)
+    saved = None
+    last_prompt = None
+    events = SimpleQueue()
+    busy = False
+
+    def load_preview(path):
+        preview.delete("all")
+        try:
+            with Image.open(path) as picture:
+                picture.thumbnail((preview_width - 8, preview_height - 10), Image.Resampling.LANCZOS)
+                preview.photo = ImageTk.PhotoImage(picture)
+        except OSError:
+            preview.create_text(preview_width / 2, preview_height / 2, text="生成后在这里查看图片",
+                                fill=muted, font=(font, 10))
+        else:
+            preview.create_image(preview_width / 2, preview_height / 2, image=preview.photo)
+
+    example = OUTPUT / "Anima_00009_.png"
+    if not example.is_file():
+        preview_title.set("等待生成")
+    load_preview(example)
+
+    def fill_example():
+        if entry.get("1.0", "end").strip():
+            if not messagebox.askyesno("填入示例", "用示例替换当前提示词？", parent=root):
+                return
+        entry.delete("1.0", "end")
+        inserted.clear()
+        for combo in (hosiery_picker, expression_picker, facial_detail_picker):
+            combo.set(none)
+        for combo, choice in ((character_picker, "邦邦 · 丰川祥子"), (outfit_picker, "浅蓝紫藤振袖"),
+                              (scene_picker, "紫藤庭院"), (style_picker, "柔光日系插画"),
+                              (action_picker, "日常 · 拿折扇")):
+            combo.set(choice)
+            combo.event_generate("<<ComboboxSelected>>")
+        entry.insert("end-1c", "\nFull body, both sandals visible, room below her feet.")
+        entry.focus_set()
+
+    def show_folder():
+        OUTPUT.mkdir(parents=True, exist_ok=True)
+        os.startfile(OUTPUT)
+
+    def show_image():
+        if saved:
+            os.startfile(saved)
+
+    def show_prompt():
+        if not last_prompt:
+            return
+        window = tk.Toplevel(root)
+        window.title("实际发送的提示词")
+        window.geometry("620x370")
+        window.transient(root)
+        field = tk.Text(window, wrap="word", padx=12, pady=10, font=(font, 10))
+        field.pack(fill="both", expand=True)
+        positive, negative = last_prompt
+        field.insert("1.0", f"正向提示词\n{positive}\n\n负向提示词\n{negative}")
+        field.configure(state="disabled")
+
+    prompt_view = ttk.Button(sidebar, text="查看实际提示词", command=show_prompt,
+                             state="disabled", style="Studio.TButton", width=0)
+    prompt_view.pack(anchor="w", pady=(5, 0))
+
+    def finished(path, message):
+        nonlocal saved, busy
+        busy = False
+        progress.stop()
+        if path:
+            saved = path
+            preview_title.set(f"最新生成 · {path.name}")
+            load_preview(path)
+            view.configure(state="normal")
+        status.set(message)
+        run.configure(state="normal")
+
+    def receive():
+        nonlocal last_prompt
+        try:
+            while True:
+                event, value = events.get_nowait()
+                if event == "status":
+                    status.set(value)
+                elif event == "seed":
+                    last_seed.set(value)
+                elif event == "prompt":
+                    last_prompt = value
+                    prompt_view.configure(state="normal")
+                else:
+                    finished(*value)
+        except Empty:
+            pass
+        if busy:
+            root.after(100, receive)
+
+    def submit(_event=None):
+        nonlocal busy
+        if busy:
+            return "break"
+        prompt = entry.get("1.0", "end").strip()
+        cast = []
+        selected_interaction = interaction.get()
+        if multi.get():
+            for person, action, expression, outfit in cast_rows[:count.get()]:
+                name = character_options.get(person.get())
+                if not name:
+                    status.set("请为每个位置选择角色。")
+                    person.focus_set()
+                    return "break"
+                if any(other[0] == name for other in cast):
+                    status.set("角色重复了，请为每个位置选择不同的人。")
+                    return "break"
+                cast.append((name, ACTIONS.get(action.get(), ""), EXPRESSIONS.get(expression.get(), ""),
+                             OUTFITS.get(outfit.get(), "")))
+        elif not prompt:
+            status.set("请先输入提示词。")
+            entry.focus_set()
+            return "break"
+        lower = prompt.lower()
+        warnings = []
+        if any(word in lower for word in ("full body", "全身")) and any(
+                word in lower for word in ("close-up", "closeup", "特写", "半身", "upper body")):
+            warnings.append("全身和近景要求同时出现，可能会裁掉脚部。")
+        if cast and re.search(r"\bsolo\b|单人照|仅一人", lower):
+            warnings.append("多人合绘中出现了单人要求。")
+        if any(word in lower for word in ("eyes closed", "closed eyes", "闭眼")) and any(
+                word in lower for word in ("directly at the viewer", "catchlights", "直视镜头")):
+            warnings.append("闭眼和眼神光或直视镜头可能冲突。")
+        if warnings and not messagebox.askyesno("检查提示词", "\n".join(warnings) + "\n仍然生成吗？", parent=root):
+            return "break"
+        raw_seed = seed_text.get().strip()
+        if raw_seed and (not raw_seed.isdecimal() or len(raw_seed) > 20 or int(raw_seed) >= 2**64):
+            status.set("请在「画质与种子」中输入 0 到 18446744073709551615 的整数。")
+            return "break"
+        seed = int(raw_seed) if raw_seed else random.randrange(2**48)
+        options = dict(seed=seed, regional=regional.get(), enhance=enhance.get(),
+                       lora="" if lora.get() == "关闭" else lora.get(), strength=strength.get(),
+                       export_size=sizes[export.get()])
+        busy = True
+        run.configure(state="disabled")
+        status.set("正在准备…")
+        progress.start(12)
+        selected_mode = mode.get()
+        selected_reference = None if cast else reference
+        selected_ref_mode = REFERENCE_MODES[ref_mode.get()]
+        selected_preset = preset.get()
+
+        def work():
+            try:
+                path = generate(prompt, lambda msg: events.put(("status", msg)), selected_mode,
+                                reference=selected_reference, reference_mode=selected_ref_mode,
+                                preset=selected_preset, cast=cast, interaction=selected_interaction,
+                                on_prompt=lambda *values: events.put(("prompt", values)), **options)
+            except Exception as exc:
+                events.put(("finished", (None, str(exc))))
+            else:
+                events.put(("seed", str(seed)))
+                events.put(("finished", (path, f"已保存 {path.name} · 种子 {seed}")))
+
+        threading.Thread(target=work, daemon=True).start()
+        root.after(100, receive)
+        return "break"
+
+    run = ttk.Button(buttons, text="生成图片", command=submit, style="Generate.TButton", width=0)
+    run.pack(side="left")
+    example_button = ttk.Button(buttons, text="填入示例", command=fill_example, style="Studio.TButton", width=0)
+    example_button.pack(side="left", padx=5)
+    view = ttk.Button(buttons, text="打开图片", state="disabled", command=show_image, style="Studio.TButton", width=0)
+    view.pack(side="left", padx=(0, 5))
+    ttk.Button(buttons, text="打开目录", command=show_folder, style="Studio.TButton", width=0).pack(side="left")
+    root.bind("<Control-Return>", submit)
+    entry.focus_set()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        parser = argparse.ArgumentParser()
+        parser.add_argument("prompt", nargs="+")
+        parser.add_argument("--fine", action="store_true")
+        parser.add_argument("--seed", type=int)
+        parser.add_argument("--reference", type=Path)
+        parser.add_argument("--reference-mode", choices=REFERENCE_MODES.values(), default="char")
+        args = parser.parse_args()
+        print(generate(" ".join(args.prompt), print, FINE if args.fine else FAST, args.seed,
+                       args.reference, args.reference_mode))
+    else:
+        open_window()
