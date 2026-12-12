@@ -25,6 +25,7 @@ class Pack:
     size: int
     words: tuple = ()
     version: str = ""
+    preview: str = ""
 
 
 def session():
@@ -70,7 +71,9 @@ def civ_models(models, version_id=None):
                     url += "?" + link.query
                 results.append(Pack(model["name"], name, f"{CIV}/models/{int(model['id'])}?modelVersionId={ident}",
                                     url, digest, size, tuple(w.strip() for w in v.get("trainedWords") or [] if w.strip()),
-                                    v.get("name", "")))
+                                    v.get("name", ""), next((img["url"] for img in v.get("images", [])
+                                    if img.get("nsfwLevel")==1 and img.get("type","image")=="image"
+                                    and img.get("url","").startswith("https://image.civitai.com/")), "")))
     return results
 
 
@@ -102,7 +105,7 @@ def hf_files(repo, revision="main", filename=""):
 def search(query):
     query = query.strip()
     if "://" not in query and ("token=" in query.lower() or len(query)>180):
-        raise ValueError("请仅输入简短关键词，密钥请填入「临时授权」。")
+        raise ValueError("请仅输入简短关键词或公开链接。")
     if "://" not in query:
         params = dict(types="LORA", baseModels="Anima", nsfw="false", limit=30)
         if query:
@@ -141,7 +144,7 @@ def check_weights(path):
             raise ValueError("没有找到 LoRA 权重，请核对作者说明。")
 
 
-def install(folder, pack, report, cancel, token="", local_file=None):
+def install(folder, pack, report, cancel, local_file=None):
     folder.mkdir(parents=True, exist_ok=True)
     if not compatible(pack.name, pack.size, pack.digest):
         raise ValueError("文件名、大小或校验信息不符合要求。")
@@ -152,9 +155,6 @@ def install(folder, pack, report, cancel, token="", local_file=None):
         verify(target, pack.size, pack.digest)
         check_weights(target)
         return
-    headers = {}
-    if token and pack.url.startswith(CIV+"/api/download/models/"):
-        headers["Authorization"] = "Bearer " + token
     with TemporaryDirectory(dir=folder) as temp:
         part = Path(temp) / "download.part"
         if local_file:
@@ -163,7 +163,7 @@ def install(folder, pack, report, cancel, token="", local_file=None):
                 raise ValueError("该文件超出 1 GB 限制。")
             shutil.copyfile(local_file, part)
         else:
-            with session() as client, client.get(pack.url, headers=headers, stream=True, timeout=(10, 40)) as r:
+            with session() as client, client.get(pack.url, stream=True, timeout=(10, 40)) as r:
                 r.raise_for_status()
                 if "text/html" in r.headers.get("Content-Type", ""):
                     raise ValueError("需要在作者页面登录或同意条款，请下载后导入。")
@@ -199,9 +199,73 @@ def remember(pack, keyword):
 def explain(exc):
     if isinstance(exc, requests.HTTPError):
         code = exc.response.status_code
-        return {401: "作者要求登录。可在「临时授权」填写 Civitai 密钥再试，或从原站下载后导入。",
-                403: "当前账号没有下载权限，请在作者页面核对授权。",
+        return {401: "此包需在网站登录。点「浏览器下载」，下载完成后自动导入。",
+                403: "需要网站授权。点「浏览器下载」，在作者页面确认权限。",
                 404: "没有找到该资源，请检查链接。", 429: "请求过多，请稍后再试。"}.get(code, f"模型库暂不可用（{code}）。")
     if isinstance(exc, requests.RequestException):
         return "连接模型库失败，请检查网络后重试。已安装的包仍可使用。"
     return str(exc)[:150] if isinstance(exc, ValueError) else "无法读取资源，请检查模型格式和磁盘空间。"
+
+def downloads():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+            return Path(os.path.expandvars(winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")[0]))
+    except (ImportError, OSError):
+        return Path.home() / "Downloads"
+
+
+def matching_file(folder, pack, seen):
+    """Only inspect completed files named for this version and verify their digest."""
+    stem = re.escape(Path(pack.name).stem)
+    for path in folder.glob("*.safetensors"):
+        if not re.fullmatch(stem + r"(?: \(\d+\))?\.safetensors", path.name, re.I):
+            continue
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            stat = path.stat()
+            key = (path, stat.st_size, stat.st_mtime_ns)
+            if key in seen or abs(stat.st_size - pack.size)>1024:
+                continue
+            try:
+                verify(path, pack.size, pack.digest)
+            except ValueError:
+                seen.add(key)
+                continue
+            return path
+        except OSError:
+            continue
+
+
+def wait_for_pack(folder, pack, cancel, timeout=600):
+    import time
+    deadline = time.monotonic() + timeout
+    seen = set()
+    while time.monotonic() < deadline and not cancel.is_set():
+        result = matching_file(folder, pack, seen)
+        if result:
+            return result
+        cancel.wait(1.5)
+    raise ValueError("未检测到对应文件。如果另存到了其他目录，点「选文件」导入。")
+
+
+def preview_image(url):
+    from io import BytesIO
+    from PIL import Image, ImageOps
+    if not url.startswith("https://image.civitai.com/"):
+        return None
+    data = BytesIO()
+    with session() as client, client.get(url, stream=True, timeout=(6,10)) as response:
+        response.raise_for_status()
+        for part in response.iter_content(65536):
+            if data.tell() + len(part) > 8*1024*1024:
+                return None
+            data.write(part)
+    data.seek(0)
+    with Image.open(data) as src:
+        if src.width*src.height>20000000:
+            return None
+        src.thumbnail((200,255),Image.Resampling.LANCZOS)
+        return ImageOps.exif_transpose(src).convert("RGB")

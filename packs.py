@@ -4,7 +4,7 @@ from queue import Queue, Empty
 from threading import Thread, Event
 from urllib.parse import quote
 import tkinter as tk
-from tkinter import ttk, simpledialog, filedialog
+from tkinter import ttk, filedialog
 import catalog
 from catalog import verify
 import webbrowser
@@ -50,14 +50,14 @@ def library(parent, folder, apply, aliases=None, initial=""):
     win = tk.Toplevel(parent, padx=18, pady=16, bg="#faf7fc")
     win.title("NekoCanvas   /   增强包库")
     win.transient(parent)
-    win.geometry(f"{min(860,win.winfo_screenwidth()-80)}x{min(640,win.winfo_screenheight()-100)}")
-    win.minsize(660, 470)
+    win.geometry(f"{min(1040,win.winfo_screenwidth()-80)}x{min(700,win.winfo_screenheight()-100)}")
+    win.minsize(795, 535)
     win.grab_set()
     aliases = aliases or {}
     cancel = Event()
-    token = ""
     running = False
     records = []
+    website_required = set()
     query = tk.StringVar(value=initial)
     status = tk.StringVar()
     keyword = tk.StringVar()
@@ -68,28 +68,19 @@ def library(parent, folder, apply, aliases=None, initial=""):
         frame.pack(fill="x", pady=4)
         return frame
     def close():
-        nonlocal token
-        token = ""
         cancel.set()
         win.destroy()
         parent.grab_set()
     win.protocol("WM_DELETE_WINDOW", close)
     win.bind("<Escape>", lambda _: close())
-    def authorize():
-        nonlocal token
-        value = simpledialog.askstring("Civitai 临时授权",
-            "需要登录时填写 Civitai API Key。仅本窗口有效，留空可清除。\n只会发送给 Civitai 下载接口。", show="•", parent=win)
-        if value is not None:
-            token = value.strip()
-            auth.configure(text="更新授权" if token else "临时授权")
-            status.set("已临时填写，请重新点击下载。" if token else "已清除授权。")
     header = row()
     tk.Label(header, text="增强包库", font=("Microsoft YaHei UI", 17, "bold"),
              bg="#faf7fc", fg="#452e58").pack(side="left")
     tk.Label(header, text="   ANIMA   /   角色与画风", bg="#faf7fc", fg="#99617f").pack(side="left")
-    auth = ttk.Button(header, text="临时授权", command=authorize)
-    auth.pack(side="right")
-    ttk.Button(header, text="导入已下载文件", command=lambda: select(True)).pack(side="right", padx=6)
+    manual_btn = ttk.Button(header, text="选文件", command=lambda: select(manual=True))
+    manual_btn.pack(side="right", padx=5)
+    browser = ttk.Button(header, text="浏览器下载", command=lambda: select(browser_mode=True), style="Studio.TButton")
+    browser.pack(side="right")
     line = row()
     entry = ttk.Entry(line, textvariable=query, font=("Microsoft YaHei UI", 11))
     entry.pack(side="left", fill="x", expand=True, ipady=5)
@@ -137,7 +128,7 @@ def library(parent, folder, apply, aliases=None, initial=""):
     bar.pack(fill="x", pady=6)
     commands = tk.Frame(foot, bg="#faf7fc")
     commands.pack(fill="x")
-    use = ttk.Button(commands, text="下载并选用", style="Generate.TButton", command=lambda: select())
+    use = ttk.Button(commands, text="下载并选用", style="Generate.TButton", command=lambda: select(browser_mode=current() in website_required))
     use.pack(side="right")
     stop = ttk.Button(commands, text="取消", command=cancel.set, state="disabled")
     stop.pack(side="right", padx=5)
@@ -145,6 +136,61 @@ def library(parent, folder, apply, aliases=None, initial=""):
              justify="left", wraplength=435).pack(side="left", fill="x", expand=True)
     area = tk.Frame(win, bg="white")
     area.pack(fill="both", expand=True, pady=5)
+    art = tk.Frame(area, width=218, bg="#f0e9fb")
+    art.pack(side="left", fill="y", padx=(0,8))
+    art.pack_propagate(False)
+    caption = tk.Label(art, text="", bg="#f0e9fb", fg="#71416d", font=("Microsoft YaHei UI",10,"bold"),
+                       wraplength=195)
+    caption.pack(side="bottom",pady=8)
+    picture = tk.Label(art, bg="#f0e9fb",fg="#795981", font=("Microsoft YaHei UI",11),
+                       text="选择增强包", wraplength=186)
+    picture.pack(expand=True, fill="both")
+    version = 0
+    cache = {}
+    def preview(pack):
+        nonlocal version
+        version += 1
+        ticket = version
+        caption.configure(text=pack.title[:50] if pack else "")
+        picture.configure(image="", text="  ᓚᘏᗢ  \n( • ᴗ • )\n暂无作者预览" if pack else "暂无结果")
+        picture.photo = None
+        if not pack or not pack.preview:
+            return
+        picture.configure(text="正在载入作者示例…")
+        def display(image):
+            if ticket != version:
+                return
+            if image is None:
+                picture.configure(text="预览暂不可用")
+                return
+            from PIL import ImageTk
+            if len(cache)>=20:
+                cache.pop(next(iter(cache)))
+            cache[pack.preview] = image
+            picture.photo = ImageTk.PhotoImage(image)
+            picture.configure(image=picture.photo,text="")
+        if pack.preview in cache:
+            display(cache[pack.preview])
+            return
+        def fetch():
+            if ticket!=version:
+                return
+            result = Queue()
+            def worker():
+                try:
+                    result.put(catalog.preview_image(pack.preview))
+                except Exception:
+                    result.put(None)
+            def poll():
+                if ticket!=version:
+                    return
+                try:
+                    display(result.get_nowait())
+                except Empty:
+                    win.after(100,poll)
+            Thread(target=worker,daemon=True).start()
+            poll()
+        win.after(300,fetch)
     tree = ttk.Treeview(area, columns=("title","version","size","state"), show="headings", selectmode="browse")
     for key, title, width in (("title","名称",355),("version","版本 / 文件",220),("size","大小",86),("state","状态",85)):
         tree.heading(key,text=title)
@@ -160,17 +206,22 @@ def library(parent, folder, apply, aliases=None, initial=""):
         pack = current()
         if running or not pack:
             return
+        preview(pack)
+        browser.configure(state="normal" if pack.url else "disabled")
         source.set(pack.source)
         detail.set(pack.name)
         original.configure(state="normal" if pack.source else "disabled")
         options = pack.words or ((PACKS[pack.name][1],) if pack.name in PACKS else ())
         triggers.configure(values=options)
         keyword.set(options[0] if options else "")
-        use.configure(text="选用" if (folder/pack.name).exists() else "下载并选用", state="normal")
+        use.configure(text="浏览器下载" if pack in website_required else
+                      "选用" if (folder/pack.name).exists() else "下载并选用", state="normal")
     tree.bind("<<TreeviewSelect>>", changed)
     for event in ("<Button-1>", "<KeyPress>"):
         tree.bind(event, lambda _: "break" if running else None)
     def show(label, items):
+        preview(None)
+        browser.configure(state="disabled")
         records[:] = items
         tree.delete(*tree.get_children())
         detail.set("")
@@ -187,14 +238,14 @@ def library(parent, folder, apply, aliases=None, initial=""):
             changed()
         status.set(f"{label or '热门'} · {len(items)} 项。请核对作者说明与触发词。" if items else
                    "没有符合条件的包。试试英文短名、作者链接或导入本地文件。")
-    def background(job, done):
+    def background(job, done, downloading=False):
         nonlocal running
         if running:
             return
         running = True
         cancel.clear()
         events = Queue()
-        for w in (home, installed, search_btn, use, entry, triggers, auth):
+        for w in (home, installed, search_btn, use, entry, triggers, manual_btn, browser):
             w.configure(state="disabled")
         stop.configure(state="normal")
         bar["value"] = 0
@@ -213,8 +264,9 @@ def library(parent, folder, apply, aliases=None, initial=""):
                         status.set(f"正在下载  {item}%" if item < 99 else "正在校验文件…")
                         continue
                     running = False
-                    for w in (home, installed, search_btn, entry, triggers, auth):
+                    for w in (home, installed, search_btn, entry, triggers, manual_btn, browser):
                         w.configure(state="normal")
+                    browser.configure(state="normal" if current() and current().url else "disabled")
                     stop.configure(state="disabled")
                     use.configure(state="normal" if current() else "disabled")
                     bar["value"] = 0
@@ -223,6 +275,10 @@ def library(parent, folder, apply, aliases=None, initial=""):
                     elif item[0]:
                         done(item[1])
                     else:
+                        if (isinstance(item[1], catalog.requests.HTTPError) and current()
+                                and item[1].response.status_code in (401,403) and downloading):
+                            website_required.add(current())
+                            use.configure(text="浏览器下载")
                         status.set(catalog.explain(item[1]))
                     return
             except Empty:
@@ -238,7 +294,7 @@ def library(parent, folder, apply, aliases=None, initial=""):
             label, items = result
             show("链接导入" if "://" in label else label, items)
         background(lambda _: lookup(text,aliases), display)
-    def select(manual=False):
+    def select(manual=False, browser_mode=False):
         pack = current()
         value = keyword.get().strip()
         if not pack or running:
@@ -253,10 +309,24 @@ def library(parent, folder, apply, aliases=None, initial=""):
             if not path:
                 return
             local_file = Path(path)
-        status.set("正在准备并核对文件…")
+        if browser_mode:
+            if not pack.url:
+                return
+            landing = pack.source if pack.source.startswith(catalog.CIV+"/") else pack.source+"/blob/"+pack.url.split("/resolve/",1)[-1]
+            if not webbrowser.open(landing):
+                status.set("无法启动浏览器，请手动下载后点「选文件」。")
+                return
+            status.set("请在网站下载当前版本。正在等待系统下载文件夹，另存到其他目录可取消后点「选文件」。")
+        else:
+            status.set("正在准备并核对文件…")
         def job(report):
             if pack.url:
-                catalog.install(folder,pack,report,cancel,token,local_file)
+                downloaded = local_file
+                if browser_mode:
+                    downloaded = catalog.wait_for_pack(catalog.downloads(),pack,cancel)
+                elif not manual and not (folder/pack.name).exists():
+                    downloaded = catalog.matching_file(catalog.downloads(),pack,set())
+                catalog.install(folder,pack,report,cancel,downloaded)
             else:
                 if pack.digest:
                     verify(folder/pack.name,pack.size,pack.digest)
@@ -266,7 +336,7 @@ def library(parent, folder, apply, aliases=None, initial=""):
         def done(_):
             close()
             apply(pack.name)
-        background(job,done)
+        background(job,done,downloading=True)
     show("精选", featured())
     entry.focus_set()
     entry.selection_range(0,"end")

@@ -64,3 +64,32 @@ class PackTests(TestCase):
         self.assertEqual(graph["21"]["inputs"]["width"],576)
         self.assertEqual(graph["54"]["inputs"]["x"],768)
         self.assertEqual(graph["13"]["inputs"]["positive"],["55",0])
+
+    def test_browser_file_must_match_version(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            pack = catalog.Pack("sample","test.safetensors","","",hashlib.sha256(b"abc").hexdigest(),3)
+            (folder/pack.name).write_bytes(b"def")
+            (folder/"test.safetensors.crdownload").write_bytes(b"abc")
+            seen = set()
+            self.assertIsNone(catalog.matching_file(folder,pack,seen))
+            duplicate = folder/"test (1).safetensors"
+            duplicate.write_bytes(b"abc")
+            self.assertEqual(catalog.wait_for_pack(folder,pack,Event(),timeout=1),duplicate)
+            self.assertTrue(duplicate.is_file())
+
+    def test_no_preview_from_unrecognized_host(self):
+        self.assertIsNone(catalog.preview_image("https://other.example/image.png"))
+
+    def test_only_general_previews(self):
+        self.version["images"] = [dict(nsfwLevel=4,url="https://image.civitai.com/skip"),
+                                  dict(nsfwLevel=1,url="https://image.civitai.com/ok")]
+        self.assertEqual(catalog.civ_models([self.model])[0].preview,"https://image.civitai.com/ok")
+
+    def test_sampling_is_scoped_to_current_job(self):
+        import sampling
+        packet = dict(type="progress",data=dict(prompt_id="abc",node="13",value=3,max=12))
+        graph = {"13":{"class_type":"KSampler"}}
+        self.assertIsNone(sampling.describe(packet,"other",graph))
+        self.assertIn("25%",sampling.describe(packet,"abc",graph))
+        self.assertIn("高清细化",sampling.describe(packet,"abc",graph))

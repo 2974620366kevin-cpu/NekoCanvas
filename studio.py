@@ -168,7 +168,7 @@ def viewer(parent, path, restore=None, tools=None):
 def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
     win = tk.Toplevel(parent, bg=PAPER, padx=18, pady=16)
     win.title("NekoCanvas  ·  灵感库")
-    win.geometry(f"900x{min(690, win.winfo_screenheight()-110)}")
+    win.geometry(f"{min(1100, win.winfo_screenwidth()-80)}x{min(810, win.winfo_screenheight()-100)}")
     win.minsize(780, 500)
     index_state = picture_index(folder)
     paths = [p for _, p in index_state]
@@ -179,6 +179,11 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
     series = tk.StringVar(value="全部作品")
     only_favorites = tk.BooleanVar()
     page = 0
+    hero = tk.Frame(win, bg=PAPER)
+    hero.pack(fill="x",pady=(0,10))
+    heading = tk.Label(hero, font=("Microsoft YaHei UI",16,"bold"),fg=INK,bg=PAPER)
+    heading.pack(side="left")
+    tk.Label(hero,text="NEKO   /   COLLECTION     ✦",font=("Segoe UI",10,"bold"),bg=PAPER,fg=PINK).pack(side="right")
     tabs = tk.Frame(win, bg=PAPER)
     tabs.pack(fill="x")
     controls = tk.Frame(win, bg=PAPER, pady=12)
@@ -190,14 +195,32 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
                                  textvariable=series, width=17)
     series_picker.pack(side="left", padx=5)
     search.pack(side="left", expand=True, fill="x", padx=8)
-    grid = tk.Frame(win, bg=PAPER)
-    grid.pack(fill="both", expand=True)
-    for i in range(4):
-        grid.columnconfigure(i, weight=1, uniform="card")
-    for i in range(2):
-        grid.rowconfigure(i, weight=1, uniform="row")
     foot = tk.Frame(win, bg=PAPER, pady=5)
     foot.pack(fill="x", side="bottom")
+    area = tk.Frame(win,bg=PAPER)
+    area.pack(fill="both",expand=True)
+    viewport = tk.Canvas(area,bg=PAPER,highlightthickness=0,yscrollincrement=20)
+    scrollbar = ttk.Scrollbar(area,orient="vertical",command=viewport.yview)
+    scrollbar.pack(side="right",fill="y")
+    viewport.configure(yscrollcommand=scrollbar.set)
+    viewport.pack(fill="both",expand=True)
+    grid = tk.Frame(viewport,bg=PAPER)
+    mount = viewport.create_window(0,0,window=grid,anchor="nw")
+    def bounds(_=None):
+        viewport.configure(scrollregion=viewport.bbox("all"))
+    grid.bind("<Configure>",bounds)
+    def wheel(event):
+        if str(event.widget).startswith(str(area)) and grid.winfo_height()>viewport.winfo_height():
+            viewport.yview_scroll(-3 if event.delta>0 else 3,"units")
+    win.bind("<MouseWheel>",wheel)
+    resize_id = None
+    def resize(event):
+        nonlocal resize_id
+        viewport.itemconfigure(mount,width=event.width)
+        if resize_id:
+            win.after_cancel(resize_id)
+        resize_id = win.after(200,lambda: refresh(page,True))
+    viewport.bind("<Configure>",resize)
     summary = tk.Label(foot, bg=PAPER, fg=MUTED)
     summary.pack(side="left")
     examples = {}
@@ -208,7 +231,7 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
         favorites = set(read_json(FAVORITES, []))
         favorites.symmetric_difference_update([key])
         write_json(FAVORITES, sorted(favorites))
-        refresh(page)
+        refresh(page,True)
 
     def cover(key):
         nonlocal covers
@@ -224,7 +247,7 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
         covers = read_json(COVERS, {})
         covers[key] = path.name
         write_json(COVERS, covers)
-        refresh(page)
+        refresh(page,True)
 
     def use(name, value):
         if category.get() == "历史":
@@ -237,7 +260,7 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
         elif choose(category.get(), name):
             win.destroy()
 
-    def refresh(target=0):
+    def refresh(target=0,keep=False):
         nonlocal page, generation
         generation += 1
         token = generation
@@ -259,19 +282,41 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
                         term in label.casefold() and tag in content for label, tag in catalogs["角色"].items())):
                     continue
             rows.append((name, value, key))
-        pages = max(1, (len(rows) + 7) // 8)
+        per_page = 32 if history else 20
+        pages = max(1, (len(rows)+per_page-1)//per_page)
+        heading.configure(text="我的画册" if history else ("角色图鉴" if group=="角色" else group+"灵感"))
+        scroll_position = viewport.yview()[0] if keep else 0
+        width = max(720, viewport.winfo_width())
+        count = max(3,min(6,width//225))
+        card_width = width//count-12
+        heights = [0]*count
         page = min(max(0, target), pages - 1)
         for child in grid.winfo_children():
             child.destroy()
+        columns = []
+        for _ in range(count):
+            column = tk.Frame(grid,bg=PAPER,width=card_width)
+            column.pack(side="left",anchor="n",fill="x",expand=True)
+            columns.append(column)
         summary.configure(text=f"{len(rows)} 项    第 {page+1} / {pages} 页")
         previous.configure(state="normal" if page else "disabled")
         following.configure(state="normal" if page + 1 < pages else "disabled")
         if not rows:
+            for column in columns:
+                column.destroy()
             tk.Label(grid, text="没有匹配项，试试其他关键词或取消收藏筛选。", bg=PAPER,
-                     fg=MUTED).grid(row=0, column=0, columnspan=4)
-        for index, (name, value, key) in enumerate(rows[page*8:page*8+8]):
-            card = tk.Frame(grid, bg="white", padx=7, pady=6)
-            card.grid(row=index//4, column=index%4, sticky="nsew", padx=5, pady=5)
+                     fg=MUTED).pack(pady=60)
+        for index, (name, value, key) in enumerate(rows[page*per_page:(page+1)*per_page]):
+            size = info(value)[2] if history else ()
+            aspect = size[1]/size[0] if size else .78
+            height = int((card_width-14)*min(1.85,max(.52,aspect))) + (58 if history else 100)
+            col = heights.index(min(heights))
+            heights[col] += height+12
+            card = tk.Frame(columns[col], bg="white", width=card_width,height=height,padx=7,pady=6,
+                            highlightthickness=1, highlightbackground="#e9e0ef")
+            card.pack(padx=5,pady=6,fill="x")
+            card.bind("<Enter>", lambda _,f=card: f.configure(highlightbackground=PINK))
+            card.bind("<Leave>", lambda _,f=card: f.configure(highlightbackground="#e9e0ef"))
             card.pack_propagate(False)
             line = tk.Frame(card, bg="white")
             line.pack(side="bottom", fill="x")
@@ -292,8 +337,15 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
                       font=("Microsoft YaHei UI", 9, "bold"), command=command).pack(side="left")
             colors = ("#f9e6ee", "#ece6ff", "#e0f3ef", "#fff0d9")
             subtitle = name.split(" · ")[0] if " · " in name else group
+            if not history:
+                meta = tk.Frame(card,bg="white")
+                meta.pack(side="bottom",fill="x")
+                tk.Label(meta,text=subtitle,fg=PINK,bg="white",anchor="w",font=("Microsoft YaHei UI",9,"bold")).pack(fill="x")
+                if group=="角色":
+                    tk.Label(meta,text=value.title(),anchor="w",fg=MUTED,bg="white",
+                             font=("Segoe UI",9)).pack(fill="x")
             tile = tk.Button(card, bg=colors[index % 4], fg=INK, relief="flat", cursor="hand2",
-                             text=subtitle + "\n\n" + title, font=("Microsoft YaHei UI", 11, "bold"),
+                             text=("ฅ^•ﻌ•^ฅ\n\n" if group=="角色" else "✦\n\n") + title, font=("Microsoft YaHei UI", 11, "bold"),
                              wraplength=155, command=command)
             tile.pack(fill="both", expand=True)
 
@@ -315,7 +367,8 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
                     button.photo = thumbnail(path, (max(40, button.winfo_width()-6), max(40, button.winfo_height()-6)))
                     if button.photo:
                         button.configure(image=button.photo, text="")
-            win.after(40 + 28*index, draw)
+            win.after(60 + 22*index, draw)
+        win.after_idle(lambda: viewport.yview_moveto(scroll_position) if token==generation else None)
 
     def change():
         query.set("")
@@ -343,7 +396,7 @@ def browse(parent, folder, catalogs, choose, restore, initial, tools=None):
             index_state = latest
             paths, favorites, covers = [p for _, p in latest], saved, pinned
             examples.clear()
-            refresh(page)
+            refresh(page,True)
         win.after(1100, sync)
     win.after(1100, sync)
     refresh()

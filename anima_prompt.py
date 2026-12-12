@@ -409,7 +409,7 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
     scale_after = bool(repairs and "15" in workflow)
     if scale_after:
         workflow["9"]["inputs"]["images"] = ["8", 0]
-    original = run_workflow(workflow)
+    original = run_workflow(workflow, report)
     if not repairs:
         return original
     if on_original:
@@ -428,7 +428,7 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
             report("未检测到符合条件的区域，保留原图。")
             if scale_after:
                 workflow["9"]["inputs"]["images"] = ["15", 0]
-                return run_workflow(workflow)
+                return run_workflow(workflow, report)
             return original
         report(f"正在局部重绘 {len(detections)} 处，原图已保留…")
         with TemporaryDirectory(prefix="detail-", dir=REFERENCE_INPUT) as folder:
@@ -440,7 +440,7 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
             if scale_after:
                 workflow["15"]["inputs"]["image"] = workflow["9"]["inputs"]["images"]
                 workflow["9"]["inputs"]["images"] = ["15", 0]
-            return run_workflow(workflow)
+            return run_workflow(workflow, report)
 
 
 def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
@@ -522,7 +522,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
             with Image.open(source) as base:
                 local_pass(workflow, base, [("manual", box)], [positive],
                            workflow["7"]["inputs"]["seed"], (), repaint=(positive, amount))
-            return run_workflow(workflow)
+            return run_workflow(workflow, report)
     if export_size:
         workflow["15"] = {"class_type": "ImageScale", "inputs": {
             "image": ["8", 0], "upscale_method": "lanczos", "crop": "disabled",
@@ -562,8 +562,15 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         return render(workflow, report, repairs, regions or [positive], (), on_original)
 
 
-def run_workflow(workflow):
-    job = request("/prompt", {"prompt": workflow})["prompt_id"]
+def run_workflow(workflow, report=print):
+    from sampling import monitor
+    with monitor(ADDRESS, workflow, report) as (client, submitted):
+        job = request("/prompt", {"prompt": workflow, "client_id": client})["prompt_id"]
+        submitted["prompt_id"] = job
+        return await_image(job)
+
+
+def await_image(job):
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
         result = request(f"/history/{job}").get(job)
@@ -607,19 +614,27 @@ def draw_header_cat(parent, background):
     for x, y, radius in ((78, 13, 4), (91, 6, 2)):
         canvas.create_polygon(x, y - radius, x + radius, y, x, y + radius, x - radius, y,
                               fill="#a37ab0", outline="")
+    def wake(event):
+        canvas.delete("awake")
+        for x in (32,53):
+            canvas.create_oval(x-3,33,x+3,40,fill=outline,outline="",tags="awake")
+            canvas.create_oval(x-2,34,x,36,fill="white",outline="",tags="awake")
+        canvas.create_text(81,17,text="♥",fill="#db7198",font=("Segoe UI",13),tags="awake")
+    canvas.bind("<Enter>",wake)
+    canvas.bind("<Leave>",lambda _: canvas.delete("awake"))
     return canvas
 
 
 def open_window():
 
-    background = "#f4effa"
+    background = "#f6f2fa"
     surface = "#fffdfd"
     ink = "#302543"
     muted = "#61516e"
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v1.0")
+    root.title("NekoCanvas · v1.1")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
@@ -643,7 +658,7 @@ def open_window():
         return tk.Label(parent, text=text, fg=color, bg=bg, anchor="w", justify="left",
                         font=(font, size, "bold" if bold else "normal"), wraplength=wrap)
 
-    header_color = "#eaddfa"
+    header_color = "#eee4fb"
     header = tk.Frame(root, bg=header_color, padx=26, pady=13)
     header.pack(fill="x")
     draw_header_cat(header, header_color).pack(side="right")
@@ -968,10 +983,52 @@ def open_window():
         missing = [f"{key}   ·   {path.name}" for key,path in checks.items() if not path.exists()]
         missing.extend("组件   ·   " + module for module in ("requests","send2trash","onnxruntime","transformers","safetensors")
                        if importlib.util.find_spec(module) is None)
-        messagebox.showinfo("本机环境检查", f"ComfyUI   {INSTALL}\n\n" +
-            ("未找到以下文件或组件（部分功能可选）\n" + "\n".join(missing) if missing else
-             "已找到所需模型文件和可选组件。") + "\n\n此检查仅确认文件和组件是否存在。", parent=root)
-    check_link = label(title, "v1.0    /    检查本机环境  ›", color=muted, bg=header_color)
+        basic = all(checks[key].is_file() for key in ("提示词编码","图片解码")) and any(
+            checks[key].is_file() for key in ("快速试稿 / 局部重绘","精细插画"))
+        win = tk.Toplevel(root, bg=surface, padx=22, pady=19)
+        win.title("本机环境与安装指南")
+        label(win, "基础模型已找到" if basic else "请先补齐基础模型", 15, bold=True).pack(anchor="w")
+        label(win, str(INSTALL), color=muted, wrap=480).pack(anchor="w",pady=5)
+        label(win, "底模任选一种，另需提示词编码和图片解码。其余按需安装。",wrap=490).pack(anchor="w")
+        label(win, "未找到  /  可按需补充" if missing else "常用文件及组件均已找到", bold=True,
+              color=accent).pack(anchor="w",pady=(12,4))
+        for text in missing:
+            label(win, "·  "+text, size=9).pack(anchor="w")
+        label(win, "仅检查文件与组件是否存在。安装后请重启软件。",color=muted,size=9).pack(anchor="w",pady=9)
+        row = tk.Frame(win,bg=surface)
+        row.pack(fill="x")
+        def guide():
+            doc = tk.Toplevel(win, bg=surface, padx=15,pady=12)
+            doc.title("NekoCanvas · 安装指南与使用说明")
+            from tkinter.scrolledtext import ScrolledText
+            body = ScrolledText(doc, width=84, height=29, wrap="word", font=(font,10), fg=ink, padx=14,pady=12)
+            body.pack(fill="both",expand=True)
+            import webbrowser
+            body.tag_configure("heading",font=(font,13,"bold"),foreground=accent,spacing1=12,spacing3=6)
+            body.tag_configure("code",font=("Consolas",10),background="#f6effa",spacing1=3,spacing3=3)
+            code = False
+            for line in (ROOT/"README.md").read_text("utf8").splitlines():
+                if line.startswith("```"):
+                    code = not code
+                    continue
+                if code or line.startswith("#"):
+                    body.insert("end",line.lstrip("# ")+"\n","code" if code else "heading")
+                    continue
+                start = 0
+                for link in re.finditer(r"\[([^\]]+)\]\((https://[^)]+)\)",line):
+                    body.insert("end",line[start:link.start()].replace("`",""))
+                    tag = "link"+body.index("end-1c")
+                    body.tag_configure(tag,foreground="#8054aa",underline=True)
+                    body.tag_bind(tag,"<Button-1>",lambda _,url=link[2]:webbrowser.open(url))
+                    body.tag_bind(tag,"<Enter>",lambda _:body.configure(cursor="hand2"))
+                    body.tag_bind(tag,"<Leave>",lambda _:body.configure(cursor="xterm"))
+                    body.insert("end",link[1],tag)
+                    start = link.end()
+                body.insert("end",line[start:].replace("`","")+"\n")
+            body.configure(state="disabled")
+        ttk.Button(row,text="查看安装指南",command=guide,style="Generate.TButton").pack(side="left")
+        ttk.Button(row,text="打开模型目录",command=lambda: os.startfile(models),state="normal" if models.is_dir() else "disabled").pack(side="right")
+    check_link = label(title, "v1.1    /    检查本机环境  ›", color=muted, bg=header_color)
     check_link.configure(cursor="hand2")
     check_link.bind("<Button-1>", lambda _: check_setup())
     check_link.pack(anchor="w", pady=(2, 0))
@@ -1662,6 +1719,7 @@ def open_window():
         run.configure(text="加入队列")
         original_button.configure(state="disabled")
         status.set("正在准备…")
+        progress.configure(mode="indeterminate",value=0)
         progress.start(12)
         batch_button.configure(state="normal" if total > 1 else "disabled")
         threading.Thread(target=work, daemon=True).start()
@@ -1670,6 +1728,7 @@ def open_window():
         nonlocal saved, busy, running_job
         busy = False
         progress.stop()
+        progress.configure(mode="determinate", value=100 if path else 0)
         batch_button.configure(state="disabled")
         if path:
             saved = path
@@ -1693,6 +1752,13 @@ def open_window():
                 event, value = events.get_nowait()
                 if event == "status":
                     status.set(value)
+                    step = re.search(r"采样 (\d+)/(\d+) 步",value)
+                    if step:
+                        progress.stop()
+                        progress.configure(mode="determinate",value=int(step[1])*100/int(step[2]))
+                    elif str(progress["mode"]) != "indeterminate":
+                        progress.configure(mode="indeterminate",value=0)
+                        progress.start(12)
                 elif event == "original":
                     original_path = value
                     original_button.configure(state="normal" if value else "disabled")

@@ -1,14 +1,70 @@
-# NekoCanvas v1.0.0
+# NekoCanvas v1.1.0
 
 Windows 本地动漫插画工具。使用中文选角色、服装、表情与互动，通过本机 ComfyUI 运行 Anima。压缩包提供源码和启动器，模型需单独准备。
 
-## v1.0 增强包库与队列
+## 第一次使用 · Windows 安装指南
+
+已有可用的 ComfyUI 和 Anima？直接看第 3 步。使用本地模型生图无需 API Key。下文以 Windows 10/11、NVIDIA 显卡、独立 Python 虚拟环境为例。其他系统未验证。便携版的 python_embeded 和部分桌面版目录不能直接交给当前启动器。
+
+### 1. 准备 ComfyUI
+
+先装 [Git for Windows](https://git-scm.com/download/win)、[Python 3.12 64 位](https://www.python.org/downloads/windows/)（含 Python Launcher 和 Tk）及适合显卡的驱动。预留足够磁盘空间，建议先只装快速模型。打开 PowerShell，下面示例使用新的 D:\ComfyUI 目录，若已经存在请换目录，不要覆盖已有安装。
+
+```powershell
+git clone https://github.com/Comfy-Org/ComfyUI.git D:\ComfyUI
+Set-Location D:\ComfyUI
+py -3.12 -m venv .venv
+$py = ".\.venv\Scripts\python.exe"
+& $py -m pip install --upgrade pip
+```
+
+先在 [PyTorch 安装选择器](https://pytorch.org/get-started/locally/) 选择 Windows、Pip、Python 和驱动支持的 CUDA 版本，把页面给出的命令开头 pip 或 pip3 换成 `& $py -m pip`，保留其余参数，在同一窗口运行。然后执行以下命令。重新打开 PowerShell 时，先回到 ComfyUI 目录并重新设置 $py。
+
+```powershell
+& $py -m pip install -r requirements.txt
+& $py -m pip install Pillow Send2Trash requests safetensors
+& $py -c "import torch, tkinter; print('CUDA:', torch.cuda.is_available())"
+```
+
+NVIDIA 机器应显示 CUDA: True。若显示 False，先检查显卡驱动和安装的 PyTorch 版本。更多说明见 [ComfyUI 官方手动安装指南](https://docs.comfy.org/installation/manual_install)。
+
+### 2. 放好三个基础模型文件
+
+从 [Anima 官方文件库](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files) 按下表下载。路径均相对 ComfyUI 根目录，保留原文件名。先看作者许可。不要把网页另存为模型。
+
+| 用途 | 下载 | 放入目录 |
+|---|---|---|
+| 快速底模，推荐先装 | [anima-turbo-v1.1.safetensors](https://huggingface.co/circlestone-labs/Anima/blob/main/split_files/diffusion_models/anima-turbo-v1.1.safetensors) | models/diffusion_models |
+| 文本编码，必需 | [qwen_3_06b_base.safetensors](https://huggingface.co/circlestone-labs/Anima/blob/main/split_files/text_encoders/qwen_3_06b_base.safetensors) | models/text_encoders |
+| 图像解码，必需 | [qwen_image_vae.safetensors](https://huggingface.co/circlestone-labs/Anima/blob/main/split_files/vae/qwen_image_vae.safetensors) | models/vae |
+
+可另装 [anima-aesthetic-v1.1.safetensors](https://huggingface.co/circlestone-labs/Anima/blob/main/split_files/diffusion_models/anima-aesthetic-v1.1.safetensors) 到 models/diffusion_models 以使用精细插画。普通生图两种底模任选其一，局部重绘需要快速底模。
+
+### 3. 启动并生成第一张图
+
+完整解压 NekoCanvas 到可写目录，双击 Start-NekoCanvas.bat。首次选择包含 main.py 和 .venv 的 ComfyUI 根目录，例如 D:\ComfyUI。启动器会提示补充缺失的常用组件。点标题下「检查本机环境」，确认基础模型已找到。
+
+先选「快速预览」，输入 `white cat sleeping on a lilac blanket, morning sunshine, anime illustration`，点「生成图片」。首次加载可能较慢。程序会自动在本机启动 ComfyUI，新配置默认端口 8192。无需另开同端口的服务。默认作品在 NekoCanvas/generated/anima，点「打开目录」即可查看。local.json 记录环境位置，旧配置可以继续用。
+
+### 4. 按需启用其他能力
+
+- 中文角色和预设直接展开为英文，不用翻译模型。自由输入中文时，在 ComfyUI 目录运行下面两条命令下载 [本地翻译模型](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en)，完成后重启。
+- 参考图需把 [anima-base-v1.0.safetensors](https://huggingface.co/circlestone-labs/Anima/blob/main/split_files/diffusion_models/anima-base-v1.0.safetensors) 放入 models/diffusion_models，把 [snapref_v2s_pre1_fp8.safetensors](https://huggingface.co/0ppxnhximxr/snapref-v2s/blob/main/snapref_v2s_pre1_fp8.safetensors) 放入 models/loras。按 [SnapRef 作者说明](https://github.com/ArcAnima/SnapRef) 将仓库中的 comfyui_nodes/snapref 文件夹复制为 custom_nodes/snapref。确认有 custom_nodes/snapref/__init__.py，仅保留一份，重新启动本机后端。
+- 人脸和手部检测按文末「局部重绘与角色绑定」步骤安装。不安装也能手动框选。
+- 显存不足可先用快速预览，关闭高清细化、参考图和手部修复。连接失败请检查端口冲突、输出目录中的 comfyui.log 和 local.json 的 comfy 路径。若下载后找不到文件，检查文件名是否多了 (1) 或重复扩展名。
+
+```powershell
+& $py -m pip install transformers sentencepiece sacremoses huggingface_hub
+& $py -c "from huggingface_hub import snapshot_download; snapshot_download('Helsinki-NLP/opus-mt-zh-en', local_dir='prompt-translation/opus-mt-zh-en', allow_patterns=['*.json','*.spm','pytorch_model.bin','model.safetensors'])"
+```
+
+## v1.1 增强包库与队列
 
 1. 在单人模式选角色，点主界面「增强包库」。输入框会带入当前角色。点「在线搜索」查找 Civitai 的 Anima LoRA，留空搜索热门资源。角色预设中文名会映射为英文，英文全名无结果时会再尝试最后一个词。短名可能重名，请核对作品和作者。
 2. 也可粘贴 Civitai 模型或版本链接、Hugging Face 公开仓库或文件链接。仅粘贴普通链接，请勿粘贴带密钥的链接。Hugging Face 根据名称、标签和文件筛选 Anima 候选，无法保证兼容。可点「作者页面」核对底模、授权、用法和触发词。
 3. 选择版本。若作者提供多个触发词选项，默认填入第一项，可以下拉选择或手动编辑。点「下载并选用」，回到设置点「应用」或「记住此角色」。已安装文件可离线使用。只想导入任意本地包时用「角色增强 → 导入文件」。
-4. 部分作者要求登录。可以在作者页面自行下载，回到搜索结果选中同一版本，点「导入已下载文件」。也可在「临时授权」填写本人的 Civitai API Key 后重试，关闭增强包库即清除，不写入配置文件。没有访问权限时请按原站要求处理。
-5. 在线导入限制为具有 SHA-256 的 .safetensors，单文件上限 1 GiB。程序核对下载摘要和 LoRA 权重，不覆盖同名不同内容文件。来源和触发词保存在本机 pack-library.json。搜索和下载会连接所选服务，搜索词会发往 Civitai。生图仍在本机进行。
+4. 不用填写密钥。公开包点「下载并选用」。如果网站要求登录，点「浏览器下载」，在默认浏览器登录并下载当前版本。保持增强包库打开，程序会等待系统下载文件夹中的同名文件（包括浏览器添加的数字后缀），校验一致后自动复制导入。最多等待 10 分钟。另存到其他位置或改名后，点「取消」再点「选文件」。软件不会读取浏览器凭据，也不会删除下载原件。访问权限由作者和网站决定。
+5. 在线导入限制为具有 SHA-256 的 .safetensors，单文件上限 1 GiB。程序核对下载摘要和 LoRA 权重，不覆盖同名不同内容文件。来源和触发词保存在本机 pack-library.json。搜索和下载会连接所选服务，搜索词会发往 Civitai。生图仍在本机进行。选中带有公开示例的 Civitai 结果时，从其图片服务载入预览。示例仅作参考。
 
 生成时可修改提示词和参数，点「加入队列」保存下一组设置。「生成队列」可调整优先顺序、取消等待任务、查看最近结果。「停止本组」在当前图片结束后跳过该组剩余图片，下一组照常运行。等待任务仅保留在当前会话。
 
@@ -42,20 +98,9 @@ Windows 本地动漫插画工具。使用中文选角色、服装、表情与互
 - 「整理提示词」按完整行去重，将单独一行的常用中文标签（例如「正面全身，柔光」）展开为英文，保留无法完整识别的句子。可按 Ctrl+Z 撤销。多人模式只展开公共描述。
 - 「增强包库」→「精选」→ 选用 →「应用」。精选包从 Hugging Face 下载，按固定版本和 SHA-256 校验。画风包改变全图，不保证角色相似度。使用前请查看作者说明和授权：[绝区零线条](https://huggingface.co/wesjos/Anima-ZenlessZoneZero-Lora)、[原神卡牌](https://huggingface.co/wesjos/Anima-Genshin-TCG-Lora)、[BackGwa](https://huggingface.co/BackGwa/Character-LoRA-Anima)。压缩包不含权重。
 
-## 启动
+## 采样进度与瀑布流图库
 
-1. 准备可运行 Anima 的 ComfyUI，根目录需包含 main.py 和 .venv/Scripts/pythonw.exe。环境需要 Tk、Pillow 和 ComfyUI 的依赖。启动器会提示安装缺少的常用组件。也可在该虚拟环境运行 `python -m pip install Send2Trash requests` 以使用回收站和增强包下载。
-2. 在 ComfyUI 的 models 目录中安装下表文件。模型及使用条款见 [Anima 模型页](https://huggingface.co/circlestone-labs/Anima)。
-3. 双击 Start-NekoCanvas.bat，首次启动选择 ComfyUI 根目录。配置保存在 local.json，删除该配置可重新选择。默认端口 8192，默认图片目录 generated/anima。使用独立端口以免误连到输入输出目录不同的服务。
-4. 先选角色、场景和动作，点击生成图片。多人合绘按站位选人。自行输入中文时需要在 ComfyUI 下的 prompt-translation/opus-mt-zh-en 放置完整的 Marian 中文转英文模型，并安装 transformers、sentencepiece 和 sacremoses。预设直接使用英文。
-
-|目录|文件|
-|---|---|
-|diffusion_models|anima-turbo-v1.1.safetensors（快速）或 anima-aesthetic-v1.1.safetensors（精细）|
-|text_encoders|qwen_3_06b_base.safetensors|
-|vae|qwen_image_vae.safetensors|
-|diffusion_models|参考图另需 anima-base-v1.0.safetensors|
-|loras|参考图另需 snapref_v2s_pre1_fp8.safetensors 和名为 snapref 的 SnapRef 节点目录|
+生成过程中显示当前阶段、采样步数和阶段百分比。100% 表示这一轮采样结束，仍可能需要解码、细化和保存。未收到进度时显示等待动画，以保存提示为准。历史页按图片比例分列，滚轮浏览，每页最多 32 张。角色卡片显示所属作品和英文名。
 
 ## 灵感库与历史
 
