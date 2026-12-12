@@ -5,3 +5,5 @@ anima-characters.json
 generated/
 .venv/
 *.safetensors
+detectors/
+bindings.json

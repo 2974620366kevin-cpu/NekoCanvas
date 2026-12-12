@@ -25,6 +25,7 @@ from anima_presets import (
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "local.json"
+BINDINGS = ROOT / "bindings.json"
 settings = json.loads(CONFIG.read_text(encoding="utf-8-sig")) if CONFIG.exists() else {}
 INSTALL = Path(settings.get("comfy", ROOT / "ComfyUI"))
 OUTPUT = Path(settings.get("output", ROOT / "generated" / "anima"))
@@ -373,9 +374,48 @@ def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None):
     return ", ".join(tags) + ". " + " ".join(descriptions) + " No text or watermark."
 
 
+def render(workflow, report, repairs, descriptions, bindings, on_original):
+    scale_after = bool(repairs and "15" in workflow)
+    if scale_after:
+        workflow["9"]["inputs"]["images"] = ["8", 0]
+    original = run_workflow(workflow)
+    if not repairs:
+        return original
+    if on_original:
+        on_original(original)
+    from detailer import detect, local_pass
+    from PIL import Image
+    import shutil
+
+    report(f"已保存原图 {original.name}，正在检测修复区域…")
+    with Image.open(original) as image:
+        detections = []
+        for kind in repairs:
+            limit = len(descriptions) * (2 if kind == "hand" else 1)
+            detections.extend((kind, box) for box in detect(image, kind, limit))
+        if not detections:
+            report("未检测到符合条件的区域，保留原图。")
+            if scale_after:
+                workflow["9"]["inputs"]["images"] = ["15", 0]
+                return run_workflow(workflow)
+            return original
+        report(f"正在局部重绘 {len(detections)} 处，原图已保留…")
+        with TemporaryDirectory(prefix="detail-", dir=REFERENCE_INPUT) as folder:
+            source = Path(folder) / "base.png"
+            shutil.copyfile(original, source)
+            workflow["100"] = {"class_type": "LoadImage", "inputs": {
+                "image": source.relative_to(REFERENCE_INPUT).as_posix()}}
+            local_pass(workflow, image, detections, descriptions, workflow["7"]["inputs"]["seed"], bindings)
+            if scale_after:
+                workflow["15"]["inputs"]["image"] = workflow["9"]["inputs"]["images"]
+                workflow["9"]["inputs"]["images"] = ["15", 0]
+            return run_workflow(workflow)
+
+
 def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
              preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
-             regional=False, enhance=False, lora="", strength=0.65, export_size=0):
+             regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
+             face_bindings=(), on_original=None):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
     if not (INSTALL / "models" / "diffusion_models" / model).is_file():
@@ -383,9 +423,11 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     if reference and not (INSTALL / "models" / "loras" / REFERENCE_ADAPTER).is_file():
         raise RuntimeError(f"参考图模型尚未就绪：{REFERENCE_ADAPTER}")
     active_reference = reference_mode if reference else None
-    regions = [] if regional and cast else None
+    regions = [] if (regional or repairs) and cast else None
     positive = (group_prompt(prompt, cast, interaction, mode, report, preset, regions) if cast else
                 prepare_prompt(prompt, mode, report, active_reference, preset))
+    if trigger:
+        positive = trigger + ", " + positive
     negative = negative_prompt(mode, active_reference, preset)
     if cast:
         negative += ", solo, identical twins, duplicate person, extra people, fused bodies, split screen, collage, letterbox bars"
@@ -420,7 +462,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     }
     if cast:
         workflow["6"]["inputs"].update(width=1440 if fine else 1152, height=960 if fine else 768)
-    if regions:
+    if regions and regional:
         regional_guidance(workflow, regions)
     if lora:
         if reference:
@@ -438,7 +480,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     if enhance and not reference:
         refine(workflow)
     if not reference:
-        return run_workflow(workflow)
+        return render(workflow, report, repairs, regions or [positive], face_bindings, on_original)
 
     from PIL import Image, ImageOps
 
@@ -461,7 +503,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         workflow["9"]["inputs"]["filename_prefix"] = "NekoCanvas_Ref"
         if enhance:
             refine(workflow)
-        return run_workflow(workflow)
+        return render(workflow, report, repairs, regions or [positive], (), on_original)
 
 
 def run_workflow(workflow):
@@ -522,7 +564,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v0.5")
+    root.title("NekoCanvas · v0.6")
     root.geometry("962x770")
     root.minsize(880, 740)
     root.configure(bg=background)
@@ -554,6 +596,10 @@ def open_window():
     title.pack(side="left")
     label(title, "NekoCanvas", 24, bg=header_color, bold=True).pack(anchor="w")
     seed_text = tk.StringVar()
+    face_fix = tk.BooleanVar()
+    hand_fix = tk.BooleanVar()
+    trigger = tk.StringVar()
+    bindings = json.loads(BINDINGS.read_text(encoding="utf-8")) if BINDINGS.exists() else {}
     last_seed = tk.StringVar()
     regional = tk.BooleanVar(value=False)
     enhance = tk.BooleanVar(value=False)
@@ -562,11 +608,41 @@ def open_window():
     sizes = {"原尺寸": 0, "长边 2K": 2048, "长边 4K": 3840}
     export = tk.StringVar(value="原尺寸")
 
+    def load_binding(_event=None):
+        name = character_options.get(character_picker.get())
+        binding = bindings.get(name, {})
+        lora.set(binding.get("lora", "关闭"))
+        strength.set(binding.get("strength", 0.65))
+        trigger.set(binding.get("trigger", ""))
+
+    def save_binding():
+        name = character_options.get(character_picker.get())
+        if not name or multi.get():
+            messagebox.showinfo("角色绑定", "请在单人模式的角色栏选择一位角色。", parent=root)
+            return
+        updated = bindings.copy()
+        if lora.get() == "关闭":
+            updated.pop(name, None)
+        else:
+            updated[name] = {"lora": lora.get(), "strength": strength.get(), "trigger": trigger.get().strip()}
+        pending = BINDINGS.with_suffix(".tmp")
+        pending.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending.replace(BINDINGS)
+        bindings.clear()
+        bindings.update(updated)
+        status.set(f"{character_picker.get()} · 已保存 LoRA 设置")
+
     def quality_settings():
         dialog = tk.Toplevel(root, bg=surface, padx=22, pady=18)
         dialog.title("NekoCanvas · 画质与复现")
         dialog.transient(root)
         dialog.grab_set()
+        fixes = tk.Frame(dialog, bg=surface)
+        fixes.pack(fill="x", pady=(0, 4))
+        for caption_text, variable in (("面部细化", face_fix), ("手部修复（实验）", hand_fix)):
+            tk.Checkbutton(fixes, variable=variable, text=caption_text, font=(font, 10),
+                           bg=surface, fg=ink).pack(side="left")
+        label(dialog, "多人面部细化按站位使用各自绑定的 LoRA。", color=muted, size=9).pack(anchor="w")
         label(dialog, "构图与细节", 14, bold=True).pack(anchor="w")
         for variable, caption_text in ((regional, "多人分区引导 · 按左右站位强化角色特征"),
                                        (enhance, "高清细化 · 放大后再次采样，耗时更长")):
@@ -588,6 +664,10 @@ def open_window():
         ttk.Combobox(dialog, values=("关闭", *files), textvariable=lora, state="readonly").pack(fill="x")
         tk.Scale(dialog, from_=0, to=1.5, resolution=0.05, orient="horizontal", variable=strength,
                  label="LoRA 强度", bg=surface, highlightthickness=0).pack(fill="x")
+        label(dialog, "角色触发词（可选）", color=muted).pack(anchor="w")
+        ttk.Entry(dialog, textvariable=trigger).pack(fill="x", pady=3)
+        ttk.Button(dialog, text="记住当前角色的 LoRA 设置", command=save_binding,
+                   state="disabled" if multi.get() else "normal").pack(anchor="w")
         ttk.Button(dialog, text="完成", command=dialog.destroy, style="Generate.TButton").pack(anchor="e", pady=(12, 0))
 
     ttk.Button(header, text="画质与种子", command=quality_settings, style="Studio.TButton").pack(side="right", padx=12)
@@ -801,6 +881,7 @@ def open_window():
         sync_hosiery()
 
     character_picker = add_picker(0, "角色", character_options)
+    character_picker.bind("<<ComboboxSelected>>", load_binding, add="+")
     scene_picker = add_picker(1, "场景", SCENES)
     style_picker = add_picker(2, "画风", STYLES)
     outfit_picker = add_picker(3, "服装", OUTFITS, select_outfit)
@@ -922,6 +1003,11 @@ def open_window():
 
     def switch_mode():
         enabled = multi.get()
+        if not enabled:
+            load_binding()
+        else:
+            lora.set("关闭")
+            trigger.set("")
         current = entry.get("1.0", "end-1c")
         drafts[not enabled] = (current, inserted.copy(), [box.get() for box in shared])
         if enabled:
@@ -1035,9 +1121,15 @@ def open_window():
         field.insert("1.0", f"正向提示词\n{positive}\n\n负向提示词\n{negative}")
         field.configure(state="disabled")
 
-    prompt_view = ttk.Button(sidebar, text="查看实际提示词", command=show_prompt,
+    review_row = tk.Frame(sidebar, bg=surface)
+    review_row.pack(fill="x", pady=(5, 0))
+    original_path = None
+    prompt_view = ttk.Button(review_row, text="查看实际提示词", command=show_prompt,
                              state="disabled", style="Studio.TButton", width=0)
-    prompt_view.pack(anchor="w", pady=(5, 0))
+    prompt_view.pack(side="left")
+    original_button = ttk.Button(review_row, text="查看原图", command=lambda: os.startfile(original_path),
+                                 state="disabled", style="Studio.TButton", width=0)
+    original_button.pack(side="left", padx=4)
 
     def finished(path, message):
         nonlocal saved, busy
@@ -1052,12 +1144,15 @@ def open_window():
         run.configure(state="normal")
 
     def receive():
-        nonlocal last_prompt
+        nonlocal last_prompt, original_path
         try:
             while True:
                 event, value = events.get_nowait()
                 if event == "status":
                     status.set(value)
+                elif event == "original":
+                    original_path = value
+                    original_button.configure(state="normal")
                 elif event == "seed":
                     last_seed.set(value)
                 elif event == "prompt":
@@ -1110,8 +1205,23 @@ def open_window():
             status.set("请在「画质与种子」中输入 0 到 18446744073709551615 的整数。")
             return "break"
         seed = int(raw_seed) if raw_seed else random.randrange(2**48)
+        repairs = tuple(kind for kind, flag in (("face", face_fix), ("hand", hand_fix)) if flag.get())
+        if repairs and any(not (ROOT / "detectors" / f"{kind}.onnx").exists() for kind in repairs):
+            status.set("请先运行 setup_detailer.py 安装修复模型，或关闭局部重绘。")
+            return "break"
+        if lora.get() != "关闭" and not (INSTALL / "models" / "loras" / lora.get()).is_file():
+            status.set("找不到绑定的 LoRA，请在画质与种子中重新选择。")
+            return "break"
+        face_bindings = [bindings.get(person[0]) for person in cast] if face_fix.get() else []
+        for binding in face_bindings:
+            if binding and not (INSTALL / "models" / "loras" / binding["lora"]).is_file():
+                status.set(f"角色绑定的 LoRA 缺失：{binding['lora']}")
+                return "break"
+        original_button.configure(state="disabled")
         options = dict(seed=seed, regional=regional.get(), enhance=enhance.get(),
+                       face_bindings=face_bindings, on_original=lambda path: events.put(("original", path)),
                        lora="" if lora.get() == "关闭" else lora.get(), strength=strength.get(),
+                       trigger=trigger.get().strip() if lora.get() != "关闭" else "", repairs=repairs,
                        export_size=sizes[export.get()])
         busy = True
         run.configure(state="disabled")
