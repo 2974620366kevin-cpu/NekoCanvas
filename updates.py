@@ -1,0 +1,54 @@
+"""Check the official stable channel. Never execute downloaded files."""
+import re
+from pathlib import Path
+from threading import Lock
+import requests
+
+VERSION = (1, 4, 0)
+PREVIEW = True
+REPO = '2974620366kevin-cpu/NekoCanvas'
+BASE = 'https://github.com/' + REPO + '/releases'
+LOCK = Lock()
+
+
+def latest():
+    r = requests.get('https://api.github.com/repos/' + REPO + '/releases/latest', timeout=12)
+    if r.status_code in (403,429):
+        # The public release redirect remains useful without an API token.
+        page = requests.get(BASE + '/latest', timeout=12, stream=True)
+        with page:
+            page.raise_for_status()
+            prefix = BASE + '/tag/'
+            if not page.url.startswith(prefix):
+                raise ValueError('Unexpected release location')
+            return inspect_release({'tag_name':page.url[len(prefix):]})
+    r.raise_for_status()
+    return inspect_release(r.json())
+
+
+def inspect_release(data):
+    tag = data['tag_name']
+    if not re.fullmatch(r'v\d+\.\d+\.\d+', tag) or data.get('draft') or data.get('prerelease'):
+        raise ValueError('Unsupported release')
+    version = tuple(map(int, tag[1:].split('.')))
+    if version < VERSION or (version == VERSION and not PREVIEW):
+        return {}
+    name = f'NekoCanvas-{tag}.zip'
+    url = f'{BASE}/download/{tag}/{name}'
+    for asset in data.get('assets', []):
+        digest = asset.get('digest') or ''
+        if (asset.get('browser_download_url') == url and re.fullmatch('sha256:[0-9a-f]{64}', digest)
+                and 0 < asset['size'] <= 100*1024**2):
+            return dict(tag=tag, name=name, url=url, size=asset['size'], sha=digest[7:])
+    return dict(tag=tag)
+
+
+def download(expected, folder):
+    from installer import fetch
+    with LOCK:
+        item = latest()
+        if not item.get('sha') or item['tag'] != expected:
+            raise ValueError('Check again')
+        target = Path(folder) / item['name']
+        fetch(item['url'], target, item['size'], item['sha'])
+        return target

@@ -1,21 +1,43 @@
-![NekoCanvas · 本地插画工作台](docs/banner.svg)
+![NekoCanvas · 你的二次元插画创作乐园](docs/banner.svg)
 
 <div align="center">
 
-**简体中文**　·　[English](README.en.md)　·　[MIT](LICENSE)　·　[模型清单](models.json)
+### 你的二次元插画创作乐园
 
-**把常用的动作、场景和穿搭收进卡片，下一张插画从选择开始。**
+选好喜欢的角色，换一身衣服，再为他们挑一个故事发生的地方。
+
+**[🐾 下载稳定版 · v1.3.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.3.0/NekoCanvas-v1.3.0.zip)**　 · 　[🌱 体验 1.4 源码预览版](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[English](README.en.md)
+
+Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE)
 
 </div>
 
-| 构思 | 绘制 | 整理 |
-| --- | --- | --- |
-| 中文描述、自定义预设、2–4 人分角色设置 | Anima 快速预览、精细插画、局部重绘 | 本机图库、对比、收藏、复用参数 |
+![你的二次元插画创作乐园 · v1.4](docs/tour.png)
 
-![在空图库中添加自定义场景「雨夜书店」](docs/workspace.png)
+| 🎀 选好主角 | 🎨 安排画面 | 💌 收藏灵感 |
+| :--- | :--- | :--- |
+| 单人或 2–4 人合绘，分别指定服装、动作与表情。 | 搭配光线、场景和画风，先快速预览，再精细绘制。 | 保存个人卡片，对比两次绘制，复用喜欢的参数。 |
+
+<details>
+<summary>展开看看 · 英文工作台和「雨夜书店」预设</summary>
+
+![NekoCanvas](docs/studio.png)
+
+![Rainy bookstore](docs/workspace.png)
+
+</details>
 
 <!-- APP_GUIDE -->
-## NekoCanvas 1.3 · 第一次打开
+## 1.4 预览 · 和小猫一起开始
+
+上方截图来自开发版。稳定版 1.3.0 使用中文工作台。想体验新功能，请下载源码预览版，解压到独立目录。双击 `Start-NekoCanvas.bat` 即可启动，已有环境可直接接入。
+
+- **首次引导**　检查基础模型文件，选择「试试雨后花园」填入示例。它不会自动提交图片任务。
+- **语言**　在设置中切换中文或 English。主要创作控件已支持英文，角色和卡片名保留原文，部分高级工具、报错和经典版仍为中文。
+- **小猫启动器**　在 Windows x64 上双击 `Build-Launcher.bat`，使用系统 .NET Framework 编译器生成未签名的 `NekoCanvas.exe`。以后双击它启动，保留同目录程序文件。
+- **更新**　设置中可手动检查或开启启动时检查，默认不联网检查。仅查询 GitHub 正式版。有摘要时可下载至 updates 并验证 SHA-256，否则请打开 GitHub。退出程序后手动解压到新目录。保留旧目录，按需备份配置、图库和个人卡片。
+
+## 第一次打开
 
 1. 将 ZIP 完整解压到可写目录，如 `D:\Apps`。双击 `Start-NekoCanvas.bat`。已有环境可直接选「接入已有 ComfyUI」，选择含 main.py 和 .venv 的根目录。
 2. 新电脑选择安装位置，建议短路径，如 `D:\AI`。想直接用中文写描述就勾选「中文自由描述」，首次体验可暂不选「精细插画」。点击「安装并启动」，保持窗口开启。无需另装 Python、Git 或填写 API Key。

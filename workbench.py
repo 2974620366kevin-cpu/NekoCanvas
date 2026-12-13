@@ -17,8 +17,10 @@ import webview
 from workspace_packs import PackLibrary
 import anima_prompt as a
 import studio
+import updates
 
 ROOT = a.ROOT
+PREFS = ROOT / "preferences.json"
 DRAFT = ROOT/'draft.json'
 LORAS = a.INSTALL/'models'/'loras'
 CAT = {'角色':a.character_catalog(), '场景':a.SCENES, '画风':a.STYLES, '服装':a.OUTFITS,
@@ -116,6 +118,31 @@ class Desktop(PackLibrary):
         except Exception as exc:
             return dict(error=str(exc))
 
+    def preferences(self,lang,auto,seen):
+        if lang not in ('zh','en'):
+            raise ValueError('Unknown locale')
+        with self._lock:
+            studio.write_json(PREFS,dict(lang=lang,auto=bool(auto),seen=bool(seen)))
+        return True
+
+    def check_version(self):
+        try:
+            return updates.latest()
+        except Exception:
+            return dict(error=True)
+
+    def get_version(self,tag):
+        try:
+            target=updates.download(tag,ROOT/'updates')
+            os.startfile(str(target.parent))
+            return True
+        except Exception:
+            return False
+
+    def releases(self):
+        import webbrowser
+        webbrowser.open(updates.BASE)
+
     def init(self):
         import catalog
         CAT['角色']=a.character_catalog()
@@ -127,7 +154,7 @@ class Desktop(PackLibrary):
         except (ValueError,OSError):
             custom={}
         merge_cards(custom)
-        return dict(catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
+        return dict(prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
                     bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
                     fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
                     interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
@@ -276,7 +303,7 @@ class Desktop(PackLibrary):
     def tidy(self,text,multi):
         return a.tidy_prompt(text,multi=multi)
 
-    def setup(self):
+    def setup(self,lang="zh"):
         from importlib.util import find_spec
         models=a.INSTALL/'models'
         diffusion=models/'diffusion_models'
@@ -291,11 +318,11 @@ class Desktop(PackLibrary):
             '面部细化': (ROOT/'detectors'/'face.onnx').is_file() and bool(find_spec('onnxruntime')),
             '手部修复': (ROOT/'detectors'/'hand.onnx').is_file() and bool(find_spec('onnxruntime'))
         }
-        return dict(checks=checks,root=str(a.INSTALL),guide=(ROOT/'README.md').read_text('utf8').split('<!-- APP_GUIDE -->')[-1])
+        return dict(checks=checks,root=str(a.INSTALL),guide=(ROOT/('README.en.md' if lang=='en' else 'README.md')).read_text('utf8').split('<!-- APP_GUIDE -->')[-1])
 
     def guide_link(self,url):
         import webbrowser
-        if url in re.findall(r"\]\((https://[^)]+)\)",(ROOT/'README.md').read_text('utf8')):
+        if url in re.findall(r"\]\((https://[^)]+)\)",''.join((ROOT/file).read_text('utf8') for file in ('README.md','README.en.md'))):
             webbrowser.open(url)
 
     def classic(self):
@@ -413,13 +440,13 @@ class Desktop(PackLibrary):
 def launch(test=None):
     ui=Desktop()
     html=(ROOT/'ui.html').read_text('utf8')
-    for filename in ('ui.css','ui.js'):
+    for filename in ('ui.css','ui.js','welcome.js'):
         html=html.replace('{{'+filename+'}}',(ROOT/filename).read_text('utf8'))
     import ctypes
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.3',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.4 Preview',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked():

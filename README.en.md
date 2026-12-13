@@ -1,22 +1,45 @@
-![NekoCanvas · Local Illustration Studio](docs/banner.svg)
+![NekoCanvas · Your Anime Illustration Playground](docs/banner.svg)
 
 <div align="center">
 
-[简体中文](README.md)　·　**English**　·　[MIT](LICENSE)　·　[Model manifest](models.json)
+### Your Anime Illustration Playground
 
-**Save the outfits, gestures and places you love. Start the next illustration with a click.**
+Pick a character, dress them up and choose where their story begins.
+
+**[🐾 Download stable · v1.3.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.3.0/NekoCanvas-v1.3.0.zip)**　 · 　[🌱 Try the 1.4 source preview](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[简体中文](README.md)
+
+Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 </div>
 
-| Compose | Draw | Revisit |
-| --- | --- | --- |
-| Search cards, write prompts and direct 2–4 characters individually | Preview with Anima Turbo, refine with Aesthetic or repaint a region | Compare images, mark favorites and reuse recipes locally |
+![Your Anime Illustration Playground · v1.4](docs/studio.png)
 
-![The scene picker with a personal rainy bookstore card in an empty workspace](docs/workspace.png)
+| 🎀 Cast | 🎨 Compose | 💌 Revisit |
+| :--- | :--- | :--- |
+| Direct one to four characters with individual outfits, poses and expressions. | Pair a scene with a style, preview in Turbo and refine with Aesthetic. | Keep personal cards, compare images and reuse recipes. |
 
-## First run · 1.3
+<details>
+<summary>More previews · First run and a custom rainy bookstore scene</summary>
 
-The wizard supports Chinese and English. The desktop workspace uses Chinese labels. English prompt text works directly.
+![NekoCanvas](docs/tour.png)
+
+![Rainy bookstore](docs/workspace.png)
+
+</details>
+
+<!-- APP_GUIDE -->
+## 1.4 preview · Meet your studio cat
+
+Screenshots show the development build. Stable 1.3.0 uses Chinese controls. Extract the source preview to a separate folder and open `Start-NekoCanvas.bat` to try the new features.
+
+- **First run** checks model files. Try a sunlit garden fills in a prompt without starting a job.
+- **Language** switches the main studio controls between Chinese and English. Preset names, some advanced tools, errors and classic mode remain in Chinese.
+- **Launcher** can be built on Windows x64 with `Build-Launcher.bat` using the system .NET Framework compiler. Keep the unsigned `NekoCanvas.exe` alongside its files.
+- **Updates** can be checked manually or on startup (opt-in). Only stable GitHub releases are checked. Downloads with a SHA-256 digest are verified in the updates folder. Otherwise use the GitHub link. Close the app and extract manually to a separate folder. Keep old files and back up your settings, gallery and personal cards.
+
+## First run
+
+The wizard supports Chinese and English. English prompt text works directly.
 
 1. Extract the entire ZIP to a writable folder. Double-click **Start-NekoCanvas.bat**.
 2. Pick a short destination such as `D:\AI`. Select optional Chinese translation or fine illustrations, then click **Install and launch**. Keep the console open. The wizard installs a private Python environment, PyTorch, ComfyUI and the models. No separate Python, Git or API key is required.

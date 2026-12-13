@@ -325,8 +325,9 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.3'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.4 Preview'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
+ optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
  m.append(el('p','','快捷键　Ctrl + Enter 生成　·　F 专注　·　Esc 返回\n滚轮缩放，按住拖动画布。双击切换适应 / 原始比例。'));
  btn(m,'打开经典版',()=>{call('classic');closeModal()},'primary');m.append(el('p','','经典版仍提供原有的预设封面管理和批量工作流程。两版共享图库和已安装资源。'))
@@ -401,7 +402,7 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('pywebviewready',async()=>{
  api=window.pywebview.api;db=await api.init();d=Object.assign(defaults(),db.draft);favs=await api.favorites();
- render();await poll();call('examples').then(res=>examples=res);setInterval(poll,520);window.ready=true
+ render();await poll();call('examples').then(res=>examples=res);setInterval(poll,520);window.ready=true;startTour()
 });
 
 let downloading=false,searchRun=0;
@@ -476,7 +477,7 @@ function newPerson(){
 
 
 async function setupGuide(){
- const m=modal('本机检查与安装指南'),s=await call('setup');
+ const m=modal('本机检查与安装指南'),s=await call('setup',prefs.lang);
  m.append(el('small','',s.root+' · 仅检查文件和组件是否存在'));
  let checks=el('div','checkGrid');m.append(checks);
  for(let [name,ok] of Object.entries(s.checks))checks.append(el('span',ok?'ok':'',name+(ok?'  ✓':'  未找到')));
