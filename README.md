@@ -1,34 +1,43 @@
-# NekoCanvas v1.2.1
+![NekoCanvas · 本地插画工作台](docs/banner.svg)
 
-Windows 本地动漫插画工具。使用中文选角色、服装、表情与互动，通过本机 ComfyUI 运行 Anima。压缩包提供源码和启动器，模型需单独准备。
+<div align="center">
 
-## 下载后从这里开始
+**简体中文**　·　[English](README.en.md)　·　[MIT](LICENSE)　·　[模型清单](models.json)
 
-1. 从 GitHub 仓库的 Releases 页面下载 `NekoCanvas-v1.2.1.zip`，完整解压到可写目录，例如 `D:\Apps\NekoCanvas`。找到包含 `Start-NekoCanvas.bat` 的文件夹。不要在压缩包内直接启动。
-2. 新电脑请看下方「第一次使用 · Windows 安装指南」。本文以 Windows 10/11 和 NVIDIA 显卡为例。已有能运行 Anima 的 ComfyUI 用户先核对目录和文件名，再从第 3 步启动。
-3. 基础生图只需一个底模、文本编码器和图像解码器。推荐先装快速版，使用内置预设或英文生成第一张图。中文自由描述、参考图、人脸与手部检测可稍后配置。无需填写 API Key。
-4. 启动后点「设置 → 本机检查与安装指南」。快速预览或精细插画至少有一项可用，文本编码及图像解码均应就绪。这里检查的是文件和组件，成功保存第一张图才说明整个生图流程已打通。
+**把常用的动作、场景和穿搭收进卡片，下一张插画从选择开始。**
 
-### 最小安装目录示例
+</div>
 
-```text
-D:\Apps\NekoCanvas\
-    Start-NekoCanvas.bat
-    Start-NekoCanvas.ps1
-    anima_prompt.py
-    ui.html、ui.css、ui.js 以及压缩包中的其他文件
-D:\ComfyUI\
-    main.py
-    .venv\Scripts\python.exe
-    .venv\Scripts\pythonw.exe
-    models\diffusion_models\anima-turbo-v1.1.safetensors
-    models\text_encoders\qwen_3_06b_base.safetensors
-    models\vae\qwen_image_vae.safetensors
-```
+| 构思 | 绘制 | 整理 |
+| --- | --- | --- |
+| 中文描述、自定义预设、2–4 人分角色设置 | Anima 快速预览、精细插画、局部重绘 | 本机图库、对比、收藏、复用参数 |
 
-启动器询问安装位置时选上例中的 `D:\ComfyUI`。首次打开图库为空属于正常现象。图片、草稿、收藏和自定义角色均由使用者在本机创建。不同机器上的模型版本、增强包和显卡环境可能影响最终画面。
+![在空图库中添加自定义场景「雨夜书店」](docs/workspace.png)
 
-## v1.2 桌面工作台
+<!-- APP_GUIDE -->
+## NekoCanvas 1.3 · 第一次打开
+
+1. 将 ZIP 完整解压到可写目录，如 `D:\Apps`。双击 `Start-NekoCanvas.bat`。已有环境可直接选「接入已有 ComfyUI」，选择含 main.py 和 .venv 的根目录。
+2. 新电脑选择安装位置，建议短路径，如 `D:\AI`。想直接用中文写描述就勾选「中文自由描述」，首次体验可暂不选「精细插画」。点击「安装并启动」，保持窗口开启。无需另装 Python、Git 或填写 API Key。
+3. 打开工作台后选「场景 → 雨后街道」和一个角色，使用快速预览，按 Ctrl + Enter。首次载入较慢，图库出现第一张图即完成验证。以后双击同一个启动文件即可。
+
+**自动安装条件**　Windows 10/11 x64，NVIDIA 算力至少 7.5，驱动版本 580 或更高，至少预留 27 GiB，含精细模型预留 33 GiB。显存不足时先关闭高清细化。需能访问 GitHub、Astral、PyTorch、PyPI 和 Hugging Face。基础模型约 5.63 GB，中文翻译另加 0.32 GB，精细插画另加 4.18 GB，运行环境另计。
+
+**重试与补装**　双击 `Setup-NekoCanvas.bat`，选择原来的上级目录，向导会复用 NekoCanvasRuntime。模型支持断点续传和 SHA-256 校验。若失败，检查该目录内的 installation.log 和窗口提示。若系统策略禁止脚本运行，请遵循本机策略，参考下方手动安装说明。缺少界面组件请安装 [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/)。
+
+## 我的预设
+
+打开动作、场景、服装、表情、画风、袜装或面部细节，点「新增」。例如名称填「雨夜书店」，描述填 `quiet bookstore, rainy night, warm window light`，点「保存并使用」。中文描述需要本地翻译，保存时会转成英文。
+
+- 点「我的预设」只看个人卡片，点「我的 · 编辑」可改名、修改描述或二次确认删除。内置卡片受保护。多人模式可在每个人的设置里选不同的动作、表情、服装。
+- 个人卡片保存在程序目录的 custom-presets.json。换电脑可关闭工作台后单独备份或迁移此文件。删除卡片会清除当前选择，已生成的图片保留。旧配方若引用被删改的卡片，请重新检查描述。
+- 分享源码请使用干净的 Git 归档，避免打包整个使用中的目录。图片、草稿、密钥和本机设置应留在自己的电脑上。联网搜索和下载增强包需访问第三方服务。
+
+## 许可
+
+NekoCanvas 自有代码采用 [MIT](LICENSE)。模型、运行环境和增强包各自遵循上游条款，安装前请阅读 [Anima](https://huggingface.co/circlestone-labs/Anima)、[翻译模型](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) 和 [ComfyUI](https://github.com/Comfy-Org/ComfyUI) 的说明。
+
+## 桌面工作台
 
 启动器默认打开 WebView2 工作台。原有 ComfyUI、模型、图库、角色库、收藏、增强包和本机配置可以继续使用。升级前保留旧版目录，解压后仅替换程序文件。个人配置、模型和图片不在发布包内。
 
@@ -47,7 +56,7 @@ D:\ComfyUI\
 & .\.venv\Scripts\python.exe -m pip install pywebview
 ```
 
-## 第一次使用 · Windows 安装指南
+## 手动安装 · 仅在需要自行搭建时使用
 
 下文使用独立 Python 虚拟环境。其他系统未验证。便携版的 python_embeded 和部分桌面版目录不能直接交给当前启动器。若目录内缺少 .venv，请按下面的步骤另建一套环境。
 

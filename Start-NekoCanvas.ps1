@@ -10,7 +10,11 @@ function Test-NekoInstall([string]$folder) {
             (Test-Path -LiteralPath (Join-Path $folder 'main.py')))
 }
 Add-Type -AssemblyName System.Windows.Forms
-if (!(Test-NekoInstall $settings.comfy)) {
+if (!(Test-NekoInstall $settings.comfy) -or $args -contains '--setup') {
+    . (Join-Path $PSScriptRoot 'Setup-NekoCanvas.ps1')
+    $choice = Show-NekoWizard
+    if (!$choice) { exit }
+    if ($choice -eq 'existing') {
     $picker = New-Object System.Windows.Forms.FolderBrowserDialog
     $picker.Description = '请选择 ComfyUI 根目录（包含 main.py 和 .venv）'
     do {
@@ -19,9 +23,34 @@ if (!(Test-NekoInstall $settings.comfy)) {
         if (Test-NekoInstall $install) { break }
         [void][System.Windows.Forms.MessageBox]::Show('未找到 main.py 或 .venv/Scripts/pythonw.exe，请重新选择。', 'NekoCanvas')
     } while ($true)
+    } else {
+        $root = $choice.folder
+        $install = Join-Path $root 'ComfyUI'
+        $log = Join-Path $root 'installation.log'
+        Write-Host "NekoCanvas 1.3 | $root"
+        Write-Host (Get-NekoText '正在准备独立环境，请保持窗口打开。中断后可选择原目录重试。' 'Preparing the runtime. Keep this window open. Retry using the same destination if interrupted.')
+        $runtime = Initialize-NekoPython $root
+        $options = @()
+        if ($choice.fine) { $options += '--fine' }
+        if ($choice.chinese) { $options += '--chinese' }
+        $env:PYTHONUTF8='1'
+        [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+        & $runtime -I -X utf8 -u (Join-Path $PSScriptRoot 'installer.py') $root @options |
+            ForEach-Object {
+                Add-Content -LiteralPath $log -Value $_ -Encoding UTF8
+                if ($_ -match '^@(\d+)\|(.+)$') {
+                    Write-Progress -Activity 'NekoCanvas' -Status $Matches[2] -PercentComplete ([int]$Matches[1])
+                    Write-Host ("[{0}%] {1}" -f $Matches[1],$Matches[2])
+                } else { Write-Host $_ }
+            }
+        if ($LASTEXITCODE -ne 0 -or !(Test-NekoInstall $install)) { throw "Setup failed. See $log" }
+        Write-Progress -Activity 'NekoCanvas' -Completed
+    }
     if (!$settings) { $settings = [pscustomobject]@{} }
     $settings | Add-Member -NotePropertyName comfy -NotePropertyValue $install -Force
-    $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config -Encoding UTF8
+    $stagedConfig = "$config.$PID.tmp"
+    $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $stagedConfig -Encoding UTF8
+    Move-Item -LiteralPath $stagedConfig -Destination $config -Force
 }
 $python = Join-Path $settings.comfy '.venv/Scripts/pythonw.exe'
 $consolePython = Join-Path $settings.comfy '.venv/Scripts/python.exe'

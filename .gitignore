@@ -12,3 +12,9 @@ covers.json
 pack-library.json
 workbench-error.log
 draft.json
+NekoCanvasRuntime/
+local.json.*.tmp
+installation.log
+
+custom-presets.json
+custom-presets.json*.tmp

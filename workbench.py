@@ -23,6 +23,15 @@ DRAFT = ROOT/'draft.json'
 LORAS = a.INSTALL/'models'/'loras'
 CAT = {'角色':a.character_catalog(), '场景':a.SCENES, '画风':a.STYLES, '服装':a.OUTFITS,
        '动作':a.ACTIONS, '表情':a.EXPRESSIONS, '袜装':a.HOSIERY,'面部细节':a.FACIAL_DETAILS}
+import custom_presets as cards
+BASE = {k:dict(v) for k,v in CAT.items() if k!='角色'}
+
+
+def merge_cards(data):
+    for key, defaults in BASE.items():
+        CAT[key] = {**data.get(key, {}), **defaults}
+
+
 GROUP = ('角色','动作','表情','服装')
 SIZES = {'原尺寸':0,'长边 2K':2048,'长边 4K':3840}
 
@@ -94,13 +103,31 @@ class Desktop(PackLibrary):
         self._index=0
         self._save_id=0
 
+    def change_preset(self,key,old,name,words,delete):
+        try:
+            with cards.LOCK:
+                if not delete:
+                    if any('一' <= c <= '鿿' for c in words) and not a.TRANSLATOR.is_dir():
+                        raise ValueError('请使用英文描述，或运行 Setup-NekoCanvas.bat 补装中文翻译。')
+                    words=a.translate_caption(words.strip(),lambda _:None)
+                data=cards.change(BASE,key,old,name,words,delete)
+                merge_cards(data)
+                return dict(custom=data,values=CAT[key])
+        except Exception as exc:
+            return dict(error=str(exc))
+
     def init(self):
         import catalog
         CAT['角色']=a.character_catalog()
         draft=studio.read_json(DRAFT,{})
         if draft.get('reference') and not self._allow(draft['reference']):
             draft['reference']=''
-        return dict(catalog=CAT, draft=draft, packs=local_packs(), keywords=catalog.saved(),
+        try:
+            custom=cards.read()
+        except (ValueError,OSError):
+            custom={}
+        merge_cards(custom)
+        return dict(catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
                     bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
                     fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
                     interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
@@ -264,7 +291,7 @@ class Desktop(PackLibrary):
             '面部细化': (ROOT/'detectors'/'face.onnx').is_file() and bool(find_spec('onnxruntime')),
             '手部修复': (ROOT/'detectors'/'hand.onnx').is_file() and bool(find_spec('onnxruntime'))
         }
-        return dict(checks=checks,root=str(a.INSTALL),guide=(ROOT/'README.md').read_text('utf8'))
+        return dict(checks=checks,root=str(a.INSTALL),guide=(ROOT/'README.md').read_text('utf8').split('<!-- APP_GUIDE -->')[-1])
 
     def guide_link(self,url):
         import webbrowser
@@ -392,7 +419,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.2',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.3',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked():

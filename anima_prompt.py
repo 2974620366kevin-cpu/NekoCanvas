@@ -650,7 +650,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v1.2 经典版")
+    root.title("NekoCanvas · v1.3 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
@@ -1023,7 +1023,7 @@ def open_window():
             body.tag_configure("heading",font=(font,13,"bold"),foreground=accent,spacing1=12,spacing3=6)
             body.tag_configure("code",font=("Consolas",10),background="#f6effa",spacing1=3,spacing3=3)
             code = False
-            for line in (ROOT/"README.md").read_text("utf8").splitlines():
+            for line in (ROOT/"README.md").read_text("utf8").split("<!-- APP_GUIDE -->")[-1].splitlines():
                 if line.startswith("```"):
                     code = not code
                     continue

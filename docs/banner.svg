@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="NekoCanvas — local illustration studio">
+<defs>
+<symbol id="cat" viewBox="0 0 64 64"><path d="M10 30Q7 6 12 7Q17 7 26 16Q32 14 39 16Q52 4 54 8Q57 12 54 30C65 56 41 57 32 57S-1 56 10 30Z" fill="#fff4e7" stroke="#392f41" stroke-width="2.6"/><path fill="#ff9d9e" d="M14 22L13 12L21 19ZM44 18L52 12L51 23Z"/><path d="M19 32v4m25-4v4M27 40q3 4 5 0q2 4 5 0" fill="none" stroke="#423242" stroke-width="3.3" stroke-linecap="round"/><path fill="#fa8891" d="M29 37h6l-3 4z"/><ellipse fill="#ffafad" cx="16" cy="41" rx="5" ry="2.9"/><ellipse fill="#ffafad" cx="47" cy="41" rx="5" ry="2.9"/><path d="M41 15Q40 4 47 10L51 14Q63 10 60 17L58 24Q56 29 49 21Q38 24 41 15Z" fill="#f57480" stroke="#483341" stroke-width="2"/><circle cx="50" cy="17" r="3.4" fill="#ffce83" stroke="#483341" stroke-width="1.6"/></symbol>
+<linearGradient id="paper" x2="1" y2=".24"><stop stop-color="#fff6ee"/><stop offset=".58" stop-color="#fee8ed"/><stop offset="1" stop-color="#dfdbfa"/></linearGradient>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#756fa5"/><stop offset=".54" stop-color="#e6a5b7"/><stop offset="1" stop-color="#ffd09d"/></linearGradient>
+<pattern id="dot" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.2" fill="#795678" opacity=".14"/></pattern>
+<clipPath id="edge"><rect width="1280" height="360" rx="28"/></clipPath>
+<clipPath id="window"><path d="M0 360V140a145 145 0 0 1 290 0V360Z"/></clipPath>
+<path id="star" d="M0 -16Q1 0 14 0Q1 1 0 16Q-1 1-14 0Q-1-1 0-16Z"/>
+</defs>
+<g clip-path="url(#edge)">
+<rect width="1280" height="360" fill="url(#paper)"/><rect width="1280" height="360" fill="url(#dot)"/>
+<g transform="translate(840 52)">
+<path d="M-12 335V140a157 157 0 1 1 314 0V335" fill="#fffcf7" stroke="#ddbbca" stroke-width="2"/>
+<g clip-path="url(#window)">
+<rect y="-10" width="290" height="330" fill="url(#sky)"/>
+<circle cx="198" cy="99" r="41" fill="#ffefbf"/>
+<path d="M14 105L86 72M22 105L48 92" stroke="#ffd9cf" stroke-width="2"/>
+<path d="M0 173Q37 140 83 173Q111 197 150 173Q207 139 297 157V320H0" fill="#ae85a9"/>
+<path d="M0 195Q93 158 166 196Q213 216 300 175V320H0" fill="#776e9c"/>
+<path d="M0 247Q88 221 133 246T300 213V320H0" fill="#53466e"/>
+<g fill="#fff9d9"><use href="#star" x="117" y="58"/><circle cx="59" cy="121" r="3"/><circle cx="148" cy="28" r="2"/><circle cx="231" cy="135" r="2"/></g>
+</g></g>
+<path d="M693 367Q733 298 881 326T1241 313L1300 315V389Z" fill="#b596c1"/>
+<g stroke="#47374c" stroke-width="5" fill="#fff5ed"><path d="M881 346Q882 219 994 218Q1092 240 1102 345Z"/>
+<path d="M1071 344Q1198 361 1192 275Q1187 241 1162 260Q1153 271 1163 283Q1170 316 1072 309" stroke-linecap="round"/>
+</g>
+<use href="#cat" x="857" y="85" width="232" height="232"/>
+<g fill="#fff5ed" stroke="#47374c" stroke-width="4"><ellipse cx="932" cy="336" rx="38" ry="19"/><ellipse cx="1024" cy="336" rx="38" ry="19"/></g>
+<g fill="#db5973"><use href="#star" x="758" y="130"/><use href="#star" x="1180" y="86"/><use href="#star" x="679" y="224"/></g>
+<g fill="#fff"><use href="#star" x="782" y="257"/><use href="#star" x="1223" y="185"/></g>
+<g font-family="Arial,sans-serif">
+<text x="80" y="95" fill="#994559" font-size="18" letter-spacing="5" font-weight="700">LOCAL ILLUSTRATION STUDIO</text>
+<text x="74" y="202" font-family="Georgia,serif" font-weight="bold" font-size="99" letter-spacing="-4" fill="#342d40">Neko<tspan fill="#d24965">Canvas</tspan></text>
+<text x="82" y="273" fill="#62546c" font-size="23" letter-spacing="1">Anima  +  ComfyUI    /    Windows    /    v1.3</text>
+</g></g></svg>

@@ -109,6 +109,40 @@ function picker(key,i=-1,k=0){
   }}
   closeModal();update();if(i>=0&&k)personal(i)
  }
+ let mine=false,own=db.custom[key]||{};
+ if(key!=='角色'){
+  btn(tools,'新增'+key,()=>editCard(),'primary','plus');
+  let filter=btn(tools,'我的预设 · '+Object.keys(own).length,()=>{mine=!mine;filter.classList.toggle('on',mine);draw()},'pill');
+ }
+ function editCard(old=''){
+  let box=modal((old?'编辑':'新增')+key),name=row(box,'名称',el('input'));
+  name.maxLength=32;name.value=old||input.value.trim().slice(0,32);name.placeholder='给这张卡片起个名字';
+  let words=el('textarea','cardWords');words.maxLength=800;words.value=old?values[old]:'';
+  words.placeholder='例如 '+({动作:'waving with one hand, walking forward',场景:'a quiet bookstore on a rainy evening',服装:'cream cardigan, pleated skirt',袜装:'white ankle socks',表情:'gentle smile',面部细节:'light freckles',画风:'soft watercolor, delicate linework'}[key]);
+  let note=el('p','','建议用英文短语。已安装本地翻译时也可输入中文，保存后会转为英文。');
+  let bar=el('div','bar');box.append(words,note,bar);
+  let pending=false;
+  async function commit(remove){
+   if(pending)return;
+   const next=name.value.trim(),desc=words.value.trim();
+   if(!remove&&(!next||!desc)){note.textContent='请填写名称和描述。';return}
+   pending=true;note.textContent='正在保存…';
+   try{
+    const r=await call('change_preset',key,old,next,desc,remove);
+    if(r.error){note.textContent=r.error;return}
+    db.custom=r.custom;db.catalog[key]=r.values;
+    if(old){
+     const n=['角色','动作','表情','服装'].indexOf(key);
+     if(d.choices[key]===old)d.choices[key]=remove?'':next;
+     if(n>0)for(let person of d.cast)if(person[n]===old)person[n]=remove?'':next;
+    }
+    if(remove){update();picker(key,i,k)}else choose(next)
+   }catch(e){note.textContent=String(e)}finally{pending=false}
+  }
+  if(old){let del=btn(bar,'删除',()=>{del.textContent='确认删除';del.onclick=()=>commit(true)},'quiet')}
+  bar.append(el('div','grow'));btn(bar,'返回',()=>{if(!pending)picker(key,i,k)},'quiet');
+  btn(bar,'保存并使用',()=>commit(false),'primary');name.focus()
+ }
  let series='全部作品';
  if(key==='角色')tools.append(chooseSelect([series,...new Set(keys.map(v=>v.split(' · ')[0]))],series,v=>{series=v;draw()}));
  if(key==='角色')btn(tools,'自定义角色',newPerson,'quiet','plus');tools.append(el('div','grow'));btn(tools,'不使用',()=>choose(''),'quiet','x');
@@ -116,13 +150,16 @@ function picker(key,i=-1,k=0){
  function draw(){
   release(result);let q=input.value.trim().toLowerCase();
   for(let v of keys){
+   let personalCard=Object.hasOwn(own,v);if(mine&&!personalCard)continue;
    if(series!=='全部作品'&&!v.startsWith(series+' · '))continue;
    if(!(v+' '+values[v]).toLowerCase().includes(q))continue;
-   let b=btn(result,'',()=>choose(v),'option'+(v===active?' on':''));
+   let parent=result;if(personalCard){parent=el('div','ownCard');result.append(parent)}
+   let b=btn(parent,'',()=>choose(v),'option'+(v===active?' on':''));
    let cover=db.covers[key+'/'+v]||examples[key+'/'+v];
    if(cover&&files.some(x=>x[1]===cover))thumb(b,cover,280);
    else if(key==='角色'){let avatar=el('div','avatar',short(v).slice(0,1));avatar.style.setProperty('--tone',v.charCodeAt(v.length-1)%360);b.append(avatar)}
    b.append(el('span','',short(v)),el('small','',key==='角色'?v.split(' · ')[0]+' · '+values[v]:values[v]));
+   if(personalCard)btn(parent,'我的 · 编辑',()=>editCard(v),'quiet');
    b.title=values[v]
   }
   if(!result.childElementCount)result.append(el('small','','没有匹配的预设'))
@@ -288,7 +325,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.2'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.3'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
  m.append(el('p','','快捷键　Ctrl + Enter 生成　·　F 专注　·　Esc 返回\n滚轮缩放，按住拖动画布。双击切换适应 / 原始比例。'));
