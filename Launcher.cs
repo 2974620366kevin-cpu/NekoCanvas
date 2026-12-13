@@ -17,6 +17,7 @@ static class NekoCanvas {
                 (args.Length == 1 && args[0] == "--setup" ? " --setup" : ""));
             cmd.WorkingDirectory = root;
             cmd.UseShellExecute = false;
+            cmd.CreateNoWindow = File.Exists(Path.Combine(root, "local.json")) && args.Length == 0;
             using (var task = Process.Start(cmd)) {
                 task.WaitForExit();
                 if (task.ExitCode != 0) throw new Exception("Startup failed. Run Start-NekoCanvas.bat for details.");

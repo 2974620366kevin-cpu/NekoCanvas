@@ -53,3 +53,31 @@ html[lang=en] .preset{font-size:12px;padding-inline:7px;gap:5px}
 html[lang=en] #quality button{font-size:12px}
 html[lang=en] .bar{row-gap:5px}
 html[lang=en] .nav{white-space:nowrap;padding-inline:1px}
+
+dialog:has(.visualGrid){width:min(890px,94vw);background:linear-gradient(#fff4f6,#fffdfb 185px)}
+#results.visualGrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-height:53vh;scrollbar-color:#eabfce transparent}
+#results.visualGrid .option{position:relative;grid-row:span 1;border-radius:17px;background:#fff;padding:7px 7px 10px;gap:4px;transition:box-shadow .15s,border-color .15s;min-width:0}
+#results.visualGrid .option:hover{border-color:#ef99ae;box-shadow:0 3px 12px #96375e1a}
+#results.visualGrid .option.on{border-color:#db537b;box-shadow:inset 0 0 0 1px #db537b}
+.visualGrid .option.on:after,.localMark{position:absolute;top:12px;right:12px;border-radius:100%;background:#d75276;color:white;width:22px;height:22px;display:grid;place-items:center;font-style:normal}
+.visualGrid .option.on:after{content:'✓'}
+.localMark{left:12px}
+#results.visualGrid .option img,.sketch{border-radius:11px;width:100%;aspect-ratio:150/108;height:auto;overflow:hidden;margin-bottom:4px}
+.sketch svg{width:100%;height:100%;display:block}
+.visualGrid .option span,.visualGrid .option small{padding-inline:5px;text-overflow:ellipsis;overflow:hidden;max-width:100%;white-space:nowrap}
+.cardNote{display:block;margin-top:10px;color:#8f6074}
+#results.visualGrid .ownCard{grid-template-rows:1fr auto}
+#results.visualGrid .ownCard button:first-child{justify-content:center}
+#results.visualGrid .ownCard button:first-child:not(:has(img)){background:linear-gradient(145deg,#fffaf0,#ffebf1);min-height:138px}
+#results.visualGrid .ownCard button:first-child:not(:has(img)):before{content:'✎';font-size:32px;color:#c57898;padding-left:6px}
+@media(max-height:760px){#results.visualGrid{max-height:43vh}}
+
+header{background:linear-gradient(100deg,#fff6f5,#fff 49%,#f8f6ff)}
+#rail{background:linear-gradient(#fffbfc,#faf7ff)}
+#blank svg{filter:drop-shadow(0 8px 10px #8e41632b)}
+#writing{background:linear-gradient(140deg,#fff,#fffafc);border-radius:17px}
+#generate{background:linear-gradient(108deg,#e8527c,#d55691 70%,#b65daa);box-shadow:0 5px 14px #d2528130}
+#generate:hover{filter:brightness(1.06)}
+#choices .preset{transition:transform .18s,box-shadow .18s}
+#choices .preset:hover{transform:translateY(-2px);box-shadow:0 4px 10px #ac759323}
+@media(prefers-reduced-motion:reduce){#choices .preset:hover{transform:none}}

@@ -78,7 +78,7 @@ function render(){
   if(d.multi&&!['场景','画风'].includes(key))continue;
   let [sym,bg,fg]=look[key],v=d.choices[key],b=btn(panel,'',()=>picker(key),'preset'+(v?' has':''),sym);
   b.style.cssText='--bg:'+bg+';--fg:'+fg;
-  b.insertAdjacentHTML('beforeend','<span>'+(v?'<small>'+key+'</small>'+esc(short(v)):key)+'</span>'+icon('right'))
+  b.insertAdjacentHTML('beforeend','<span>'+(v?'<small>'+key+'</small>'+esc(prefs.lang==='en'&&db.cards[key]?.[v]?db.cards[key][v].split('|')[0]:short(v)):key)+'</span>'+icon('right'))
  }
  let ex=$('extras');ex.replaceChildren();
  if(!d.multi)btn(ex,d.reference?'参考已选':'参考图',referenceDialog,'extra'+(d.reference?' has':''),'photos');
@@ -94,11 +94,16 @@ function personal(i){
  ['角色','动作','表情','服装'].forEach((key,k)=>{let b=btn(m,d.cast[i][k]||'选择'+key,()=>picker(key,i,k),'','right');row(m,key,b)});
  m.append(el('p','','人物按从左到右排列。选择互动时，互动姿势优先。'))
 }
-let examples={};
+let examples={},exampleRequest=0;
+async function refreshCards(){
+ const id=++exampleRequest,results=await call('examples');
+ if(id===exampleRequest)examples=results
+}
 function picker(key,i=-1,k=0){
  if(key==='角色'&&d.multi&&i===-1){i=d.cast.findIndex(r=>!r[0]);if(i<0)i=0}
  let m=modal('选择'+key),input=el('input');input.type='search';input.placeholder='搜索中文、作品或英文关键词';m.append(input);
  let tools=el('div','bar');m.append(tools);
+ const cards=db.cards[key];
  let values=db.catalog[key],keys=Object.keys(values),active=i>=0?d.cast[i][k]:d.choices[key];
  function choose(v){
   if(i>=0){d.cast[i][k]=v}
@@ -130,7 +135,7 @@ function picker(key,i=-1,k=0){
    try{
     const r=await call('change_preset',key,old,next,desc,remove);
     if(r.error){note.textContent=r.error;return}
-    db.custom=r.custom;db.catalog[key]=r.values;
+    db.custom=r.custom;db.catalog[key]=r.values;refreshCards();
     if(old){
      const n=['角色','动作','表情','服装'].indexOf(key);
      if(d.choices[key]===old)d.choices[key]=remove?'':next;
@@ -146,19 +151,27 @@ function picker(key,i=-1,k=0){
  let series='全部作品';
  if(key==='角色')tools.append(chooseSelect([series,...new Set(keys.map(v=>v.split(' · ')[0]))],series,v=>{series=v;draw()}));
  if(key==='角色')btn(tools,'自定义角色',newPerson,'quiet','plus');tools.append(el('div','grow'));btn(tools,'不使用',()=>choose(''),'quiet','x');
+ if(cards){
+  let toggle=btn(tools,L('列表','List'),()=>{list=!list;toggle.textContent=list?L('图卡','Cards'):L('列表','List');draw()},'pill');
+  const local=btn(tools,L('隐藏作品','Hide results'),()=>{showLocal=!showLocal;local.textContent=showLocal?L('隐藏作品','Hide results'):L('显示作品','Show results');draw()},'quiet');
+  m.append(el('small','cardNote',L('图卡为示意 · 带 ♥ 的是本机作品 · 点击选用','Illustrations · ♥ local results · click to select')))
+ }
+ let list=false,showLocal=true;
  let result=el('div');result.id='results';result.style.marginTop='12px';m.append(result);
  function draw(){
-  release(result);let q=input.value.trim().toLowerCase();
+  release(result);result.classList.toggle('visualGrid',!!cards&&!list);let q=input.value.trim().toLowerCase();
   for(let v of keys){
    let personalCard=Object.hasOwn(own,v);if(mine&&!personalCard)continue;
    if(series!=='全部作品'&&!v.startsWith(series+' · '))continue;
-   if(!(v+' '+values[v]).toLowerCase().includes(q))continue;
+   const recipe=cards?.[v],label=recipe?.split('|')[0];
+   if(!(v+' '+(label||'')+' '+values[v]).toLowerCase().includes(q))continue;
    let parent=result;if(personalCard){parent=el('div','ownCard');result.append(parent)}
    let b=btn(parent,'',()=>choose(v),'option'+(v===active?' on':''));
    let cover=db.covers[key+'/'+v]||examples[key+'/'+v];
-   if(cover&&files.some(x=>x[1]===cover))thumb(b,cover,280);
+   if(!list&&showLocal&&cover&&files.some(x=>x[1]===cover)){thumb(b,cover,320);if(cards)b.append(el('em','localMark','♥'))}
+   else if(!list&&recipe)b.append(sketch(key,recipe));
    else if(key==='角色'){let avatar=el('div','avatar',short(v).slice(0,1));avatar.style.setProperty('--tone',v.charCodeAt(v.length-1)%360);b.append(avatar)}
-   b.append(el('span','',short(v)),el('small','',key==='角色'?v.split(' · ')[0]+' · '+values[v]:values[v]));
+   b.append(el('span','',label?L(short(v),label):short(v)),el('small','',key==='角色'?v.split(' · ')[0]+' · '+values[v]:values[v]));
    if(personalCard)btn(parent,'我的 · 编辑',()=>editCard(v),'quiet');
    b.title=values[v]
   }
@@ -376,7 +389,7 @@ async function poll(){
  try{
   jobs=await call('status',revision,revision<0||ticks++%4===0||!!jobs.current);
   if(jobs.files!==null){
-   files=jobs.files;revision=jobs.revision;film();if(page!=='home')gallery();
+   files=jobs.files;refreshCards();revision=jobs.revision;film();if(page!=='home')gallery();
    if(!current||!files.some(([t,n])=>current===n&&t===stamp))await selectArt(files[0]?.[1]||'')
    if(before&&!files.some(([,n])=>n===before))endComparison()
   }
@@ -402,7 +415,7 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('pywebviewready',async()=>{
  api=window.pywebview.api;db=await api.init();d=Object.assign(defaults(),db.draft);favs=await api.favorites();
- render();await poll();call('examples').then(res=>examples=res);setInterval(poll,520);window.ready=true;startTour()
+ render();await poll();setInterval(poll,520);window.ready=true;startTour()
 });
 
 let downloading=false,searchRun=0;

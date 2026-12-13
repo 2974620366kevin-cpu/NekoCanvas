@@ -134,7 +134,8 @@ class Desktop(PackLibrary):
     def get_version(self,tag):
         try:
             target=updates.download(tag,ROOT/'updates')
-            os.startfile(str(target.parent))
+            folder=updates.stage(target,ROOT,a.INSTALL,a.OUTPUT)
+            os.startfile(str(folder))
             return True
         except Exception:
             return False
@@ -154,7 +155,7 @@ class Desktop(PackLibrary):
         except (ValueError,OSError):
             custom={}
         merge_cards(custom)
-        return dict(prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
+        return dict(cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
                     bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
                     fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
                     interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
@@ -282,7 +283,16 @@ class Desktop(PackLibrary):
         by_tag={tag.lower():name for name,tag in CAT['角色'].items()}
         result={}
         for p in studio.pictures(a.OUTPUT)[:600]:
-            text=studio.info(p)[0].lower()
+            record=studio.read_json(studio.recipe_path(p),{})
+            try:
+                if record.get('image_stamp')==p.stat().st_mtime_ns:
+                    for group in ('场景','服装','动作'):
+                        label=record.get('choices',{}).get(group)
+                        if label in CAT[group] and record.get('fragments',{}).get(group)==CAT[group][label]:
+                            result.setdefault(group+'/'+label,p.name)
+                text=studio.info(p)[0].lower()
+            except (OSError,AttributeError,TypeError):
+                continue
             if 'distinct people' in text or 'solo' not in text:
                 continue
             for part in text.split(',')[:24]:
@@ -440,7 +450,7 @@ class Desktop(PackLibrary):
 def launch(test=None):
     ui=Desktop()
     html=(ROOT/'ui.html').read_text('utf8')
-    for filename in ('ui.css','ui.js','welcome.js'):
+    for filename in ('ui.css','ui.js','welcome.js','cards.js'):
         html=html.replace('{{'+filename+'}}',(ROOT/filename).read_text('utf8'))
     import ctypes
     screen=ctypes.windll.user32.GetSystemMetrics
@@ -452,4 +462,4 @@ def launch(test=None):
         if ui._active or ui._transfer.locked():
             return ui._window.create_confirmation_dialog('退出 NekoCanvas','还有任务在运行，退出会中断队列或下载。确定退出？')
     ui._window.events.closing+=closing
-    webview.start(test,ui,gui='edgechromium')
+    webview.start(test,ui,gui='edgechromium',icon=str(ROOT/'docs/neko.ico'))

@@ -18,6 +18,14 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 | :--- | :--- | :--- |
 | Direct one to four characters with individual outfits, poses and expressions. | Pair a scene with a style, preview in Turbo and refine with Aesthetic. | Keep personal cards, compare images and reuse recipes. |
 
+### Preview before you pick
+
+| 55 outfits | 30 poses | 60 places |
+| --- | --- | --- |
+| ![Wardrobe](docs/fashion.png) | ![Poses](docs/poses.png) | ![Places](docs/places.png) |
+
+Use **Cards / List** in the picker. Drawings are offline illustrations. A heart marks a matching local render. Use **Hide results** to show illustrations only. Search with the English title, original name or prompt terms.
+
 <details>
 <summary>More previews · First run and a custom rainy bookstore scene</summary>
 
@@ -30,12 +38,12 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 <!-- APP_GUIDE -->
 ## 1.4 preview · Meet your studio cat
 
-Screenshots show the development build. Stable 1.3.0 uses Chinese controls. Extract the source preview to a separate folder and open `Start-NekoCanvas.bat` to try the new features.
+Screenshots show the development build. Pose, outfit and scene cards are illustrative. Stable 1.3.0 uses Chinese controls. Extract the source preview to a separate folder and open `Start-NekoCanvas.bat` to try the new features.
 
 - **First run** checks model files. Try a sunlit garden fills in a prompt without starting a job.
 - **Language** switches the main studio controls between Chinese and English. Preset names, some advanced tools, errors and classic mode remain in Chinese.
 - **Launcher** can be built on Windows x64 with `Build-Launcher.bat` using the system .NET Framework compiler. Keep the unsigned `NekoCanvas.exe` alongside its files.
-- **Updates** can be checked manually or on startup (opt-in). Only stable GitHub releases are checked. Downloads with a SHA-256 digest are verified in the updates folder. Otherwise use the GitHub link. Close the app and extract manually to a separate folder. Keep old files and back up your settings, gallery and personal cards.
+- **Updates** can be checked manually or on startup (opt-in). Only stable GitHub releases are checked. Downloads with a SHA-256 digest are verified in the updates folder. Otherwise use the GitHub link. Installation creates a sibling folder, copies preferences and personal cards and reuses the same gallery path. Close the original and start the new version from its folder. Keep the original folder for shared files.
 
 ## First run
 

@@ -52,3 +52,45 @@ def download(expected, folder):
         target = Path(folder) / item['name']
         fetch(item['url'], target, item['size'], item['sha'])
         return target
+
+
+def stage(archive, root, install, output):
+    """Install a verified release in a fresh sibling folder, leaving this version intact."""
+    import json
+    import shutil
+    import tempfile
+    from zipfile import ZipFile
+    from pathlib import PureWindowsPath
+    import os
+    reserved = getattr(os.path,"isreserved",lambda name: PureWindowsPath(name).is_reserved())
+    personal = {'preferences.json','custom-presets.json','anima-characters.json',
+                'draft.json','bindings.json','favorites.json','covers.json','pack-library.json'}
+    target = root.parent / archive.stem
+    if target.exists():
+        raise FileExistsError(target)
+    with LOCK, tempfile.TemporaryDirectory(dir=root.parent) as tmp, ZipFile(archive) as z:
+        base = Path(tmp)/'NekoCanvas'
+        if sum(i.file_size for i in z.infolist()) > 250*1024**2:
+            raise ValueError('Update too large')
+        for member in z.infolist():
+            name = member.filename
+            parts = name.rstrip('/').split('/')
+            if (parts[0]!='NekoCanvas' or ':' in name or chr(92) in name or
+                any(not s or s.endswith((' ','.')) or reserved(s)
+                    for s in parts) or
+                (len(parts)>1 and parts[1].lower() in personal | {'local.json','generated','updates'})):
+                raise ValueError('Unexpected archive entry')
+        z.extractall(tmp)
+        for name in ('anima_prompt.py','Start-NekoCanvas.bat','workbench.py','ui.js'):
+            if not (base/name).is_file():
+                raise ValueError('Incomplete update')
+        config=root/'local.json'
+        settings=json.loads(config.read_text('utf-8-sig')) if config.exists() else {}
+        settings.update(comfy=str(install.resolve()),output=str(output.resolve()))
+        (base/'local.json').write_text(json.dumps(settings,ensure_ascii=False),'utf8')
+        for name in personal:
+            source=root/name
+            if source.is_file() and not source.is_symlink():
+                shutil.copyfile(source,base/name)
+        base.rename(target)
+    return target

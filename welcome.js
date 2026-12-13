@@ -158,10 +158,50 @@ Anima 推荐|Anima default
 请填写名称和描述。|Enter a name and description.
 正在保存…|Saving…
 编辑|Edit
+增强包库|Add-on library
+增强包  /  LoRA|Add-ons / LoRA
+搜索|Search
+推荐|For you
+热门|Popular
+已安装|Installed
+导入本地文件|Import file
+仅显示 Anima 候选。请核对作品和作者说明。|Anima results only. Check the source and author notes.
+正在查找增强包…|Searching…
+输入角色名，或粘贴 Civitai / Hugging Face 链接|Character, Civitai or Hugging Face link
+没有找到，试试英文短名或粘贴作者链接。|Try a shorter English name or paste a link.
+触发词（没有可留空）|Trigger words (optional)
+公开包可直接下载。需登录时选择浏览器下载，软件会等待并校验下载目录中的文件。|For restricted files use Browser download. The app checks your Downloads folder.
+选用|Use
+下载并选用|Download & use
+浏览器下载|Browser download
+选文件|Pick file
+作者页面|Source
+取消等待|Cancel
+记住此角色的设置|Remember for character
+解除该角色的绑定|Unlink character
+建议从 0.65 开始。增强包影响整幅画，不能和参考图同时使用。|Start at 0.65. Add-ons affect the whole image and cannot be combined with a reference.
+细化会额外占用显存。2K / 4K 导出采用等比缩放。|Refinement needs extra VRAM. 2K and 4K exports resize proportionally.
+发型、瞳色、配饰等|Hair, eyes, accessories
+重新框选|Change crop
+框选人物|Crop character
+已收藏|Added to favorites
+已取消收藏|Removed from favorites
+已移到回收站|Moved to trash
+拖动分界线查看差异　·　Esc 结束|Drag to compare · Esc to exit
+选择左侧对照作品|Choose comparison
+对比原图|Compare original
+暂无其他作品|No other images
+无法读取图片|Cannot read image
+没有可读取的提示词|Prompt unavailable
+未找到|Missing
 新增|Add
 选择|Choose`.split('\n')){const [zh,en]=line.split('|');labels.set(zh,en)}
 const sourceText=new WeakMap();
 function english(s){
+ if(s.endsWith('  未找到'))return english(s.slice(0,-5))+' · Missing';
+ if(s.endsWith('  ✓'))return english(s.slice(0,-3))+' ✓';
+ if(s.includes(' 个候选 ·'))return s.split(' ')[0]+' results';
+ if(s.includes(' · 仅检查文件'))return s.split(' · 仅检查文件')[0]+' · File checks only';
  if(labels.has(s))return labels.get(s);
  if(/^\d+ 字$/.test(s))return s.replace('字','chars');
  if(s==='1 张')return '1 img';
@@ -193,7 +233,7 @@ function localize(root){
 function language(m,again){
  const b=el('div','bar');m.append(b);
  for(const [code,name] of [['zh','简体中文'],['en','English']])btn(b,name,async()=>{
-  prefs.lang=code;await remember();setLanguage();again()
+  prefs.lang=code;await remember();render();setLanguage();again()
  },prefs.lang===code?'pill on':'pill')
 }
 function setLanguage(){document.documentElement.lang=prefs.lang;localize(document.body)}
@@ -201,7 +241,7 @@ const remember=()=>call('preferences',prefs.lang,prefs.auto,prefs.seen);
 function startTour(){
  Object.assign(prefs,db.prefs);
  if(!db.prefs?.lang&&!navigator.language.startsWith('zh'))prefs.lang='en';
- setLanguage();
+ render();setLanguage();
  new MutationObserver(records=>{if(prefs.lang==='en')for(const r of records){
   if(r.type==='characterData')localize(r.target);else for(const n of r.addedNodes)localize(n)
  }}).observe(document.body,{childList:true,subtree:true,characterData:true});
@@ -243,10 +283,10 @@ function optionsPanel(m){
   check.disabled=true;info.textContent=L('检查中…','Checking…');
   const r=await call('check_version');check.disabled=false;
   info.textContent=r.error?L('检查失败，可点击 GitHub 查看。','Check failed. Try GitHub.'):r.tag?L('发现新版 ','New version ')+r.tag:L('没有更新的正式版本。','No newer stable release.');
-  if(r.sha){check.disabled=true;let get=btn(m,L('下载并校验','Download & verify'),async()=>{
+  if(r.sha){info.append(L(' · 复制设置和预设，保留原版，共用图库。',' · Copies settings and presets, keeps this version and shares the gallery.'));check.disabled=true;let get=btn(m,L('下载并安装到新目录','Install side by side'),async()=>{
    get.disabled=true;info.textContent=L('正在下载…','Downloading…');
    const ok=await call('get_version',r.tag);get.disabled=ok;
-   info.textContent=ok?L('校验通过。关闭程序后解压到新目录，保留旧目录中的个人数据。','Verified. Close the app and extract to a new folder. Keep your old personal files.'):L('下载失败，请重试或访问 GitHub。','Download failed. Retry or open GitHub.')
+   info.textContent=ok?L('安装完成。关闭当前程序后，从新文件夹启动。保留旧目录，两个版本共用图库。','Installed. Close this version and start from the new folder. Keep the old folder for the shared gallery.'):L('下载失败，请重试或访问 GitHub。','Download failed. Retry or open GitHub.')
   },'primary')}
  }
 }
