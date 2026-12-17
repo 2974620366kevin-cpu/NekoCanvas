@@ -26,6 +26,8 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 Use **Cards / List** in the picker. Drawings are offline illustrations. A heart marks a matching local render. Use **Hide results** to show illustrations only. Search with the English title, original name or prompt terms.
 
+**Make a card yours.** Use the top-right expand button to inspect the illustration and full prompt. Pick a cover from your gallery, filter by filename or favorites, or restore automatic matching. Covers stay on your computer. The picker returns to your previous search and scroll position.
+
 <details>
 <summary>More previews · First run and a custom rainy bookstore scene</summary>
 

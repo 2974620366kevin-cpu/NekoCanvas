@@ -42,7 +42,7 @@ mode:db.fine?'精细插画':'快速预览',preset:'Anima 推荐',export:'原尺�
 seed:'',pack:'',trigger:'',strength:.65,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
 function save(){clearTimeout(saveId);saveId=setTimeout(()=>call('save',d,++serial),180)}
 function update(){d.compiled=false;render();save()}
-function modal(title,kind=''){dialogName=kind;$('dialogTitle').textContent=title;release($('inside'));if(!$('dialog').open)$('dialog').showModal();return $('inside')}
+function modal(title,kind=''){$('inside').classList.remove('inspecting');dialogName=kind;$('dialogTitle').textContent=title;release($('inside'));if(!$('dialog').open)$('dialog').showModal();return $('inside')}
 function closeModal(){if(downloading&&dialogName==='pack'){call('download_state',true)}$('dialog').close();dialogName=''}
 $('dialog').addEventListener('cancel',()=>{if(downloading)call('download_state',true);dialogName=''});
 $('dialog').onclick=e=>{if(e.target===$('dialog')){let r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal()}};
@@ -94,10 +94,10 @@ function personal(i){
  ['角色','动作','表情','服装'].forEach((key,k)=>{let b=btn(m,d.cast[i][k]||'选择'+key,()=>picker(key,i,k),'','right');row(m,key,b)});
  m.append(el('p','','人物按从左到右排列。选择互动时，互动姿势优先。'))
 }
-let examples={},exampleRequest=0;
+let examples={},exampleRequest=0,showLocalCards=true;
 async function refreshCards(){
  const id=++exampleRequest,results=await call('examples');
- if(id===exampleRequest)examples=results
+ if(id===exampleRequest){examples=results;if($('dialog').open)$('results')?.onGalleryChange?.()}
 }
 function picker(key,i=-1,k=0){
  if(key==='角色'&&d.multi&&i===-1){i=d.cast.findIndex(r=>!r[0]);if(i<0)i=0}
@@ -135,7 +135,7 @@ function picker(key,i=-1,k=0){
    try{
     const r=await call('change_preset',key,old,next,desc,remove);
     if(r.error){note.textContent=r.error;return}
-    db.custom=r.custom;db.catalog[key]=r.values;refreshCards();
+    db.custom=r.custom;db.covers=r.covers;db.catalog[key]=r.values;refreshCards();
     if(old){
      const n=['角色','动作','表情','服装'].indexOf(key);
      if(d.choices[key]===old)d.choices[key]=remove?'':next;
@@ -151,12 +151,84 @@ function picker(key,i=-1,k=0){
  let series='全部作品';
  if(key==='角色')tools.append(chooseSelect([series,...new Set(keys.map(v=>v.split(' · ')[0]))],series,v=>{series=v;draw()}));
  if(key==='角色')btn(tools,'自定义角色',newPerson,'quiet','plus');tools.append(el('div','grow'));btn(tools,'不使用',()=>choose(''),'quiet','x');
+ let local;
  if(cards){
   let toggle=btn(tools,L('列表','List'),()=>{list=!list;toggle.textContent=list?L('图卡','Cards'):L('列表','List');draw()},'pill');
-  const local=btn(tools,L('隐藏作品','Hide results'),()=>{showLocal=!showLocal;local.textContent=showLocal?L('隐藏作品','Hide results'):L('显示作品','Show results');draw()},'quiet');
-  m.append(el('small','cardNote',L('图卡为示意 · 带 ♥ 的是本机作品 · 点击选用','Illustrations · ♥ local results · click to select')))
+  local=btn(tools,showLocalCards?L('隐藏作品','Hide results'):L('显示作品','Show results'),()=>{showLocalCards=showLocal=!showLocal;local.textContent=showLocal?L('隐藏作品','Hide results'):L('显示作品','Show results');draw()},'quiet');
+  m.append(el('small','cardNote',L('点击选用 · 右上角放大或换封面 · ♥ 本机作品','Click to select · Expand to preview or set cover · ♥ local')))
  }
- let list=false,showLocal=true;
+ let list=false,showLocal=showLocalCards;
+ function coverFor(v){
+  const slot=key+'/'+v;
+  return [db.covers[slot],examples[slot]].find(name=>name&&files.some(f=>f[1]===name))
+ }
+ function inspect(v,opener){
+  const scroll=result.scrollTop,slot=key+'/'+v;
+  const details=el('section','cardDetails');
+  m.append(details);m.classList.add('inspecting');
+  function back(){
+   release(details);details.remove();m.classList.remove('inspecting');
+   result.scrollTop=scroll;(opener.isConnected?opener:input).focus({preventScroll:true})
+  }
+  details.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();back()}};
+  const head=el('div','bar');details.append(head);
+  const ret=btn(head,L('返回','Back'),back,'quiet');
+  head.append(el('div','grow'));btn(head,L('选用这张卡','Use preset'),()=>choose(v),'primary');
+  const body=el('div','cardBody'),art=el('div','cardArt'),side=el('div','cardSide');
+  details.append(body);body.append(art,side);
+  const recipe=cards[v],label=recipe?.split('|')[0];
+  side.append(el('h2','',label?L(short(v),label):short(v)),el('p','cardPrompt',values[v]));
+  const controls=el('div','bar'),status=el('small');side.append(controls,status);
+  let saving=false;
+  async function pin(name){
+   if(saving)return;
+   saving=true;
+   try{
+    db.covers=await call('pin_card',key,v,name);
+    if(!details.isConnected)return;
+    showLocalCards=showLocal=true;local.textContent=L('隐藏作品','Hide results');
+    draw();opener=Array.from(result.querySelectorAll('.inspectCard')).find(b=>b.dataset.key===v)||input;
+    show();status.textContent=name?L('封面已保存到本机','Cover saved locally'):L('已恢复自动匹配','Automatic matching restored')
+   }catch{status.textContent=L('保存失败，请检查作品是否还在图库中。','Could not save. Check the gallery.')}
+   finally{saving=false}
+  }
+  function show(){
+   release(art);release(controls);
+   let photo=showLocal&&coverFor(v);
+   if(photo)thumb(art,photo,960);
+   else if(recipe)art.append(sketch(key,recipe));
+   else art.append(el('p','',L('可以从图库选一张封面','Choose a gallery cover')));
+   if(photo&&recipe)btn(controls,L('对照示意图','Compare sketch'),()=>{
+    if(art.querySelector('img')){release(art);art.append(sketch(key,recipe))}
+    else{release(art);thumb(art,photo,960)}
+   },'pill');
+   if(db.covers[slot])btn(controls,L('恢复自动','Restore auto'),()=>pin(''),'quiet')
+  }
+  show();
+  const bar=el('div','bar');side.append(bar);
+  bar.append(el('b','',L('从图库选封面','Choose cover')),el('div','grow'));
+  let starred=false;
+  const filter=btn(bar,L('只看收藏','Favorites'),()=>{starred=!starred;filter.classList.toggle('on',starred);galleryCards()},'pill');
+  const search=el('input'),tiles=el('div','coverTiles');search.type='search';search.placeholder=L('搜索文件名','Filter by filename');
+  side.append(search,tiles);
+  function galleryCards(){
+   release(tiles);
+   let items=files.map(f=>f[1]).filter(n=>(!starred||favs.includes(n))&&n.toLowerCase().includes(search.value.toLowerCase().trim()));
+   if(!items.length)tiles.append(el('small','',L('暂无匹配作品','No matching images')));
+   function more(){
+    for(let name of items.splice(0,32)){
+     let b=btn(tiles,'',()=>pin(name));b.title=name;b.setAttribute('aria-label',name);thumb(b,name,192)
+    }
+    if(items.length){let next=btn(tiles,L('更多','More'),()=>{next.remove();more()})}
+   }
+   more()
+  }
+  details.onGalleryChange=()=>{show();if(showLocal)galleryCards()};
+  search.oninput=galleryCards;
+  if(showLocal)galleryCards();
+  else btn(tiles,L('查看图库','Show gallery'),galleryCards,'pill');
+  ret.focus()
+ }
  let result=el('div');result.id='results';result.style.marginTop='12px';m.append(result);
  function draw(){
   release(result);result.classList.toggle('visualGrid',!!cards&&!list);let q=input.value.trim().toLowerCase();
@@ -166,17 +238,28 @@ function picker(key,i=-1,k=0){
    const recipe=cards?.[v],label=recipe?.split('|')[0];
    if(!(v+' '+(label||'')+' '+values[v]).toLowerCase().includes(q))continue;
    let parent=result;if(personalCard){parent=el('div','ownCard');result.append(parent)}
-   let b=btn(parent,'',()=>choose(v),'option'+(v===active?' on':''));
-   let cover=db.covers[key+'/'+v]||examples[key+'/'+v];
+   let wrap=parent;
+   if(cards){wrap=el('div','cardWrap');parent.append(wrap)}
+   let b=btn(wrap,'',()=>choose(v),'option'+(v===active?' on':''));
+   let cover=coverFor(v);
    if(!list&&showLocal&&cover&&files.some(x=>x[1]===cover)){thumb(b,cover,320);if(cards)b.append(el('em','localMark','♥'))}
    else if(!list&&recipe)b.append(sketch(key,recipe));
    else if(key==='角色'){let avatar=el('div','avatar',short(v).slice(0,1));avatar.style.setProperty('--tone',v.charCodeAt(v.length-1)%360);b.append(avatar)}
    b.append(el('span','',label?L(short(v),label):short(v)),el('small','',key==='角色'?v.split(' · ')[0]+' · '+values[v]:values[v]));
    if(personalCard)btn(parent,'我的 · 编辑',()=>editCard(v),'quiet');
+   if(cards){
+    const zoom=btn(wrap,'',()=>inspect(v,zoom),'inspectCard','expand');
+    zoom.dataset.key=v;zoom.title=L('放大预览与更换封面','Preview & change cover');
+    zoom.setAttribute('aria-label',zoom.title+' '+short(v))
+   }
    b.title=values[v]
   }
   if(!result.childElementCount)result.append(el('small','','没有匹配的预设'))
  }
+ result.onGalleryChange=()=>{
+  const y=result.scrollTop;draw();result.scrollTop=y;
+  m.querySelector('.cardDetails')?.onGalleryChange?.()
+ };
  input.oninput=draw;draw();input.focus()
 }
 function advanced(){
@@ -389,7 +472,7 @@ async function poll(){
  try{
   jobs=await call('status',revision,revision<0||ticks++%4===0||!!jobs.current);
   if(jobs.files!==null){
-   files=jobs.files;refreshCards();revision=jobs.revision;film();if(page!=='home')gallery();
+   files=jobs.files;if($('dialog').open)$('results')?.onGalleryChange?.();refreshCards();revision=jobs.revision;film();if(page!=='home')gallery();
    if(!current||!files.some(([t,n])=>current===n&&t===stamp))await selectArt(files[0]?.[1]||'')
    if(before&&!files.some(([,n])=>n===before))endComparison()
   }

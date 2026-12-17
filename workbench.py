@@ -114,7 +114,14 @@ class Desktop(PackLibrary):
                     words=a.translate_caption(words.strip(),lambda _:None)
                 data=cards.change(BASE,key,old,name,words,delete)
                 merge_cards(data)
-                return dict(custom=data,values=CAT[key])
+                with self._lock:
+                    covers=studio.read_json(studio.COVERS,{})
+                    if old and key+'/'+old in covers:
+                        previous=covers.pop(key+'/'+old)
+                        if not delete:
+                            covers[key+'/'+name.strip()]=previous
+                        studio.write_json(studio.COVERS,covers)
+                return dict(custom=data,values=CAT[key],covers=covers)
         except Exception as exc:
             return dict(error=str(exc))
 
@@ -272,12 +279,20 @@ class Desktop(PackLibrary):
         return bindings
 
     def cover(self,key,name):
-        if key not in CAT['角色']:
-            raise ValueError("请选择角色")
-        covers=studio.read_json(studio.COVERS,{})
-        covers['角色/'+key]=gallery_file(name).name
-        studio.write_json(studio.COVERS,covers)
-        return covers
+        return self.pin_card('角色',key,name)
+
+    def pin_card(self,group,key,name):
+        if group not in ('角色','服装','场景','动作') or key not in CAT[group]:
+            raise ValueError('请选择有效预设')
+        with self._lock:
+            covers=studio.read_json(studio.COVERS,{})
+            slot=group+'/'+key
+            if name:
+                covers[slot]=gallery_file(name).name
+            else:
+                covers.pop(slot,None)
+            studio.write_json(studio.COVERS,covers)
+            return covers
 
     def examples(self):
         by_tag={tag.lower():name for name,tag in CAT['角色'].items()}
