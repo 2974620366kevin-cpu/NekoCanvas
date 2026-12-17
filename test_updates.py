@@ -5,7 +5,7 @@ import updates
 
 class ReleaseTests(unittest.TestCase):
     def test_versions(self):
-        self.assertEqual(updates.inspect_release(dict(tag_name='v1.4.0')),{'tag':'v1.4.0'})
+        self.assertFalse(updates.inspect_release(dict(tag_name='v1.4.0')))
         for tag in ('v1.3.0', 'v1.2.0'):
             self.assertFalse(updates.inspect_release(dict(tag_name=tag)))
         with self.assertRaises(ValueError):
@@ -34,3 +34,20 @@ class ReleaseTests(unittest.TestCase):
     def test_no_unverified_download(self,get):
         with self.assertRaises(ValueError):
             updates.download('v1.5.0','.')
+
+    def test_stable_version_metadata(self):
+        from pathlib import Path
+        root=Path(__file__).parent
+        tag='v'+'.'.join(map(str,updates.VERSION))
+        self.assertFalse(updates.PREVIEW)
+        for doc in ['README.en.md','README.md']:
+            self.assertIn('/releases/download/'+tag+'/NekoCanvas-'+tag+'.zip',
+                          (root/doc).read_text('utf8'))
+        for file in ['workbench.py','ui.js','Setup-NekoCanvas.ps1']:
+            self.assertIn(tag,(root/file).read_text('utf-8-sig'))
+
+    def test_shortcut_and_artwork_packaged(self):
+        from pathlib import Path
+        root=Path(__file__).parent
+        for file in ['Create-Shortcut.ps1','Launcher.cs','docs/neko.ico','cards.js','cards.json']:
+            self.assertTrue((root/file).is_file())

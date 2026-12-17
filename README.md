@@ -6,7 +6,7 @@
 
 选好喜欢的角色，换一身衣服，再为他们挑一个故事发生的地方。
 
-**[🐾 下载稳定版 · v1.3.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.3.0/NekoCanvas-v1.3.0.zip)**　 · 　[🌱 体验 1.4 源码预览版](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[English](README.en.md)
+**[🐾 下载稳定版 · v1.4.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.4.0/NekoCanvas-v1.4.0.zip)**　 · 　[🌱 下载源码](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[English](README.en.md)
 
 Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE)
 
@@ -38,9 +38,11 @@ Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE
 </details>
 
 <!-- APP_GUIDE -->
-## 1.4 预览 · 和小猫一起开始
+## 1.4.0 · 和小猫一起开始
 
-上方截图来自开发版。服装、场景和动作均支持图卡预览，示意图不代表最终生成结果。稳定版 1.3.0 使用中文工作台。想体验新功能，请下载源码预览版，解压到独立目录。双击 `Start-NekoCanvas.bat` 即可启动，已有环境可直接接入。
+在发布页下载 **NekoCanvas-v1.4.0.zip**，完整解压，双击 **NekoCanvas.exe** 或 **Start-NekoCanvas.bat**。以后可以在设置中点「桌面快捷方式」。启动器尚未签名，需要保留同目录程序文件，运行前可对照发布说明中的 SHA-256 校验值。
+
+**从 1.3 或预览版升级**　关闭软件，解压到新目录，保留旧目录和原有模型。将旧目录中已有的 local.json、preferences.json、custom-presets.json、anima-characters.json、favorites.json、covers.json、bindings.json、draft.json 和 pack-library.json 复制到新目录。如果 local.json 未指定 output 路径，还需复制 generated 文件夹。需要时可重新接入原有 ComfyUI。软件无需 GitHub 密码。
 
 - **首次引导**　检查基础模型文件，选择「试试雨后花园」填入示例。它不会自动提交图片任务。
 - **语言**　在设置中切换中文或 English。主要创作控件已支持英文，角色和卡片名保留原文，部分高级工具、报错和经典版仍为中文。

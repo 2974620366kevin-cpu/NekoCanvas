@@ -6,7 +6,7 @@
 
 Pick a character, dress them up and choose where their story begins.
 
-**[🐾 Download stable · v1.3.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.3.0/NekoCanvas-v1.3.0.zip)**　 · 　[🌱 Try the 1.4 source preview](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[简体中文](README.md)
+**[🐾 Download stable · v1.4.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.4.0/NekoCanvas-v1.4.0.zip)**　 · 　[🌱 Download source](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[简体中文](README.md)
 
 Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
@@ -38,9 +38,11 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 </details>
 
 <!-- APP_GUIDE -->
-## 1.4 preview · Meet your studio cat
+## 1.4.0 · Meet your studio cat
 
-Screenshots show the development build. Pose, outfit and scene cards are illustrative. Stable 1.3.0 uses Chinese controls. Extract the source preview to a separate folder and open `Start-NekoCanvas.bat` to try the new features.
+Download **NekoCanvas-v1.4.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+
+**Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 
 - **First run** checks model files. Try a sunlit garden fills in a prompt without starting a job.
 - **Language** switches the main studio controls between Chinese and English. Preset names, some advanced tools, errors and classic mode remain in Chinese.

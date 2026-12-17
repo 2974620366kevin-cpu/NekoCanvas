@@ -132,6 +132,13 @@ class Desktop(PackLibrary):
             studio.write_json(PREFS,dict(lang=lang,auto=bool(auto),seen=bool(seen)))
         return True
 
+    def shortcut(self):
+        script = ROOT/'Create-Shortcut.ps1'
+        shell = Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+        return subprocess.run([str(shell),'-NoProfile','-ExecutionPolicy','RemoteSigned',
+                               '-File',str(script)],cwd=ROOT,
+                              creationflags=subprocess.CREATE_NO_WINDOW).returncode
+
     def check_version(self):
         try:
             return updates.latest()
@@ -471,7 +478,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.4 Preview',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.4.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked():

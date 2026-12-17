@@ -421,7 +421,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.4 Preview'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.4.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -449,8 +449,27 @@ async function review(){
 async function generate(approved=false){
  let tips=issues();if(!approved&&tips.length)return ask('仍然生成吗？',tips.join('\n'),()=>generate(true));
  if(editing)return toast('请先完成局部重绘');
+ const {checks}=await call('setup',prefs.lang);
+ const needsRef=d.reference&&!d.multi;
+ const quality=d.mode==='精细插画'?'精细插画':'快速预览';
+ const fallback=quality==='精细插画'?'快速预览':'精细插画';
+ if(!checks['文本编码']||!checks['图像解码']||(needsRef&&!checks['参考图'])||(!needsRef&&!checks[quality]&&!checks[fallback])){
+  toast(L('缺少生成所需的模型，请查看检查结果。','Required model files are missing. See diagnostics.'));
+  return setupGuide()
+ }
+ if(!needsRef&&!checks[quality]){
+  const m=modal(L('当前画质需要额外模型','Model required'));
+  m.append(el('p','',L('未找到「'+quality+'」模型。可以改用已安装的「'+fallback+'」，或运行 Setup-NekoCanvas.bat 补装模型。',
+   'This quality setting requires another model. Switch to the installed model or run Setup-NekoCanvas.bat.')));
+  const bar=el('div','bar');m.append(bar);
+  btn(bar,L('返回','Back'),closeModal,'quiet');
+  btn(bar,L('改用'+fallback+'生成','Switch to '+english(fallback)+' and draw'),()=>{
+   d.mode=fallback;d.enhance=false;closeModal();update();generate(true)
+  },'primary');
+  return
+ }
  let result=await call('submit',d);if(result.error)return toast(result.error);
- go('home');toast('任务 #'+result.id+' 已加入生成队列');await poll()
+ go('home');toast(L('任务 #'+result.id+' 已加入生成队列','Job #'+result.id+' queued'));await poll()
 }
 function openQueue(){modal('生成队列','queue');drawQueue()}
 function drawQueue(){

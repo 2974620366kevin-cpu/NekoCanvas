@@ -5,7 +5,7 @@ from threading import Lock
 import requests
 
 VERSION = (1, 4, 0)
-PREVIEW = True
+PREVIEW = False
 REPO = '2974620366kevin-cpu/NekoCanvas'
 BASE = 'https://github.com/' + REPO + '/releases'
 LOCK = Lock()

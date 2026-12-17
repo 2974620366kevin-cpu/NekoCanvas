@@ -202,6 +202,11 @@ function english(s){
  if(s.endsWith('  ✓'))return english(s.slice(0,-3))+' ✓';
  if(s.includes(' 个候选 ·'))return s.split(' ')[0]+' results';
  if(s.includes(' · 仅检查文件'))return s.split(' · 仅检查文件')[0]+' · File checks only';
+ if(s==='仍然生成吗？')return 'Generate anyway?';
+ if(s.includes('采样 ')&&s.includes(' 步'))return 'Sampling '+s.split('采样 ')[1].replace(' 步','');
+ if(s.startsWith('正在生成精细')||s.startsWith('正在生成快速'))return 'Rendering…';
+ if(s==='正在启动本地 ComfyUI…')return 'Starting local ComfyUI…';
+ if(s==='正在本地整理中文提示词…')return 'Translating locally…';
  if(labels.has(s))return labels.get(s);
  if(/^\d+ 字$/.test(s))return s.replace('字','chars');
  if(s==='1 张')return '1 img';
@@ -275,6 +280,10 @@ function optionsPanel(m){
  const bar=el('div','bar');m.append(bar);btn(bar,L('新手引导','Quick tour'),tour);
  const check=btn(bar,L('检查更新','Check updates'),()=>query(),'primary');
  btn(bar,'GitHub ↗',()=>call('releases'));
+ btn(bar,L('桌面快捷方式','Desktop shortcut'),async()=>{
+  const code=await call('shortcut');
+  toast(code===0?L('桌面快捷方式已就绪','Desktop shortcut ready'):code===2?L('已有其他程序使用此名称','Name in use by another application'):L('快捷方式创建失败','Could not create shortcut'))
+ });
  let auto=el('input');auto.type='checkbox';auto.checked=prefs.auto;
  auto.onchange=()=>{prefs.auto=auto.checked;remember()};
  row(m,L('启动时通过 GitHub 检查新版','Check GitHub on startup'),auto);

@@ -329,7 +329,7 @@ def start_comfy(report):
             cwd=INSTALL, stdout=log, stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
-    for _ in range(90):
+    for _ in range(180):
         if process.poll() is not None:
             raise RuntimeError(f"ComfyUI 启动失败，请查看日志\n{LOG}")
         try:
@@ -650,7 +650,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v1.4 经典版")
+    root.title("NekoCanvas · v1.4.0 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)
