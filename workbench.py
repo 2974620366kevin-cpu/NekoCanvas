@@ -18,9 +18,11 @@ from workspace_packs import PackLibrary
 import anima_prompt as a
 import studio
 import updates
+from quality import layout_edges
 
 ROOT = a.ROOT
 PREFS = ROOT / "preferences.json"
+SAMPLES=json.loads((ROOT/'samples/index.json').read_text('utf8'))
 DRAFT = ROOT/'draft.json'
 LORAS = a.INSTALL/'models'/'loras'
 CAT = {'角色':a.character_catalog(), '场景':a.SCENES, '画风':a.STYLES, '服装':a.OUTFITS,
@@ -125,11 +127,24 @@ class Desktop(PackLibrary):
         except Exception as exc:
             return dict(error=str(exc))
 
+    def star_role(self,name):
+        with self._lock:
+            if name not in CAT['角色']:
+                raise ValueError('Unknown character')
+            prefs=studio.read_json(PREFS,{})
+            roles=set(prefs.get('roles',[]))
+            roles.symmetric_difference_update([name])
+            prefs['roles']=sorted(roles)
+            studio.write_json(PREFS,prefs)
+            return prefs['roles']
+
     def preferences(self,lang,auto,seen):
         if lang not in ('zh','en'):
             raise ValueError('Unknown locale')
         with self._lock:
-            studio.write_json(PREFS,dict(lang=lang,auto=bool(auto),seen=bool(seen)))
+            prefs=studio.read_json(PREFS,{})
+            prefs.update(lang=lang,auto=bool(auto),seen=bool(seen))
+            studio.write_json(PREFS,prefs)
         return True
 
     def shortcut(self):
@@ -169,8 +184,9 @@ class Desktop(PackLibrary):
         except (ValueError,OSError):
             custom={}
         merge_cards(custom)
-        return dict(cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
+        return dict(profiles={name:traits for name,_,_,traits in a.CHARACTERS},samples=list(SAMPLES),cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
                     bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
+                    fast=(a.INSTALL/'models'/'diffusion_models'/a.FAST_MODEL).is_file(),
                     fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
                     interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
 
@@ -186,6 +202,11 @@ class Desktop(PackLibrary):
             self._ref[str(path)]=path
             return True
         return False
+
+    def sample(self,slot):
+        relative=SAMPLES[slot]
+        path=ROOT/'samples'/relative
+        return 'data:image/webp;base64,'+b64encode(path.read_bytes()).decode()
 
     def image(self,name,size):
         path=gallery_file(name)
@@ -248,7 +269,9 @@ class Desktop(PackLibrary):
                 for i,(role,action,face,outfit) in enumerate(cast):
                     move=a.PAIR_ACTIONS.get(data['interaction'],())
                     action=move[i] if move else a.INTERACTIONS.get(data['interaction']) or action
-                    previews.append(' · '.join(x for x in (role,outfit,action,face) if x))
+                    bounds=layout_edges(len(cast),data.get('splits'))
+                    zone=f"{round(bounds[i]*100)}–{round(bounds[i+1]*100)}% " if data.get('regional') else ''
+                    previews.append(zone+' · '.join(x for x in (role,outfit,action,face) if x))
             return dict(text=text,people=previews,fragments=fragments)
         except ValueError as exc:
             return dict(error=str(exc))
@@ -308,7 +331,7 @@ class Desktop(PackLibrary):
             record=studio.read_json(studio.recipe_path(p),{})
             try:
                 if record.get('image_stamp')==p.stat().st_mtime_ns:
-                    for group in ('场景','服装','动作'):
+                    for group in ('角色','场景','服装','动作'):
                         label=record.get('choices',{}).get(group)
                         if label in CAT[group] and record.get('fragments',{}).get(group)==CAT[group][label]:
                             result.setdefault(group+'/'+label,p.name)
@@ -402,6 +425,7 @@ class Desktop(PackLibrary):
     def submit(self,d):
         try:
             prompt,fragments,cast=prepare(d)
+            if cast: layout_edges(len(cast),d.get('splits'))
             ref=self._ref.get(d.get('reference')) if not cast else None
             if d.get('reference') and not cast and (not ref or not ref.exists()):
                 raise ValueError('参考图已移动，请重新选择')
@@ -434,7 +458,7 @@ class Desktop(PackLibrary):
             with self._lock:
                 job.update(message=message,step=int(step[1])*100/int(step[2]) if step else 0)
         try:
-            settings=dict(mode=d['mode'],preset=d['preset'],regional=d['regional'],enhance=d['enhance'],
+            settings=dict(splits=d.get('splits',[]) if cast else [],mode=d['mode'],preset=d['preset'],regional=d['regional'],enhance=d['enhance'],
                           face=d['face'],hand=d['hand'],export=d['export'],lora=d['pack'] or '关闭',
                           strength=d['strength'],trigger=d['trigger'],ref_mode=d['refMode'],fidelity=d['fidelity'])
             bindings=studio.read_json(a.BINDINGS,{})
@@ -452,7 +476,7 @@ class Desktop(PackLibrary):
                             reference=str(ref or ''),focus=d.get('focus'),compiled=d.get('compiled',False),
                             face_bindings={p[0]:b for p,b in zip(cast,faces)},description=d['text'])
                 result=a.generate(prompt,report,d['mode'],seed=seed,cast=cast,interaction=d['interaction'],
-                    preset=d['preset'],regional=d['regional'],enhance=d['enhance'],repairs=repairs,
+                    preset=d['preset'],regional=d['regional'],splits=settings['splits'],enhance=d['enhance'],repairs=repairs,
                     reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
                     fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
                     trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
@@ -472,13 +496,13 @@ class Desktop(PackLibrary):
 def launch(test=None):
     ui=Desktop()
     html=(ROOT/'ui.html').read_text('utf8')
-    for filename in ('ui.css','ui.js','welcome.js','cards.js'):
+    for filename in ('ui.css','ui.js','welcome.js','cards.js','studio15.js'):
         html=html.replace('{{'+filename+'}}',(ROOT/filename).read_text('utf8'))
     import ctypes
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.4.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.5 Preview',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked():

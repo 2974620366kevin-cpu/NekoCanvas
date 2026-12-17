@@ -446,7 +446,7 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
 def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
              preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
              regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
-             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None):
+             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None, splits=None):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
     if not (INSTALL / "models" / "diffusion_models" / model).is_file():
@@ -500,7 +500,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     if cast:
         workflow["6"]["inputs"].update(width=1440 if fine else 1152, height=960 if fine else 768)
     if regions and regional:
-        regional_guidance(workflow, regions)
+        regional_guidance(workflow, regions, splits=splits)
     if lora:
         if reference:
             raise ValueError("使用参考图时，请先在「角色增强」里关闭增强包。")
@@ -530,7 +530,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         }}
         workflow["9"]["inputs"]["images"] = ["15", 0]
     if enhance and not reference:
-        refine(workflow)
+        refine(workflow,splits=splits)
     if not reference:
         return render(workflow, report, repairs, regions or [positive], face_bindings, on_original)
 
@@ -558,7 +558,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         workflow["7"]["inputs"]["model"] = ["11", 0]
         workflow["9"]["inputs"]["filename_prefix"] = "NekoCanvas_Ref"
         if enhance:
-            refine(workflow)
+            refine(workflow,splits=splits)
         return render(workflow, report, repairs, regions or [positive], (), on_original)
 
 
@@ -650,7 +650,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v1.4.0 经典版")
+    root.title("NekoCanvas · v1.5 Preview 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)

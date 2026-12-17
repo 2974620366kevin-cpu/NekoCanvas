@@ -39,7 +39,12 @@ class ReleaseTests(unittest.TestCase):
         from pathlib import Path
         root=Path(__file__).parent
         tag='v'+'.'.join(map(str,updates.VERSION))
-        self.assertFalse(updates.PREVIEW)
+        if updates.PREVIEW:
+            self.assertEqual(updates.inspect_release(dict(tag_name=tag)),{'tag':tag})
+            label='v'+'.'.join(map(str,updates.VERSION[:2]))+' Preview'
+            for file in ['workbench.py','ui.js','Setup-NekoCanvas.ps1']:
+                self.assertIn(label,(root/file).read_text('utf-8-sig'))
+            return
         for doc in ['README.en.md','README.md']:
             self.assertIn('/releases/download/'+tag+'/NekoCanvas-'+tag+'.zip',
                           (root/doc).read_text('utf8'))

@@ -37,7 +37,7 @@ let toastId,saveId,undo=null,dialogName='',ticks=0;
 function toast(text){clearTimeout(toastId);$('toast').textContent=text;$('toast').hidden=false;toastId=setTimeout(()=>$('toast').hidden=true,4000)}
 window.addEventListener('unhandledrejection',e=>toast(e.reason?.message||'操作未完成，请重试'));
 const call=(key,...args)=>api[key](...args);
-const defaults=()=>({text:'',choices:{},count:1,multi:false,cast:[['','','',''],['','','','']],interaction:'各自动作',
+const defaults=()=>({text:'',choices:{},count:1,multi:false,splits:[],cast:[['','','',''],['','','','']],interaction:'各自动作',
 mode:db.fine?'精细插画':'快速预览',preset:'Anima 推荐',export:'原尺寸',regional:true,face:false,hand:false,enhance:false,
 seed:'',pack:'',trigger:'',strength:.65,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
 function save(){clearTimeout(saveId);saveId=setTimeout(()=>call('save',d,++serial),180)}
@@ -65,11 +65,13 @@ function render(){
  let cast=$('cast');cast.replaceChildren();
  if(d.multi){
   let head=el('div','bar caption');cast.append(head);head.append(el('b','','人物站位'),el('div','grow'));
-  if(d.cast.length<4)btn(head,'添加人物',()=>{d.cast.push(['','','','']);update()},'','plus');
+  if(d.cast.length<4)btn(head,'添加人物',()=>{d.splits=[];d.cast.push(['','','','']);update()},'','plus');
+  btn(head,L('调整构图','Layout'),arrangeCast,'pill','sliders');
+  drawLineup(cast);
   d.cast.forEach((r,i)=>{let b=el('div','bar castline');cast.append(b);
    btn(b,(i+1)+' · '+(short(r[0])||'选择角色'),()=>picker('角色',i,0),'pill','person');
    b.append(el('div','grow'));let selected=r.slice(1).filter(Boolean).map(short).join(' · ');let controls=btn(b,selected||'动作 / 服装',()=>personal(i),'pose','sliders');controls.title=selected||'动作 / 表情 / 服装';
-   if(d.cast.length>2)btn(b,'',()=>{d.cast.splice(i,1);update()},'','x')});
+   if(d.cast.length>2)btn(b,'',()=>{d.splits=[];d.cast.splice(i,1);update()},'','x')});
   if(d.cast.length!==2&&db.pairs.includes(d.interaction))d.interaction='各自动作';
   selectField(cast,'人物互动','interaction',db.interactions.concat(d.cast.length===2?db.pairs:[]))
  }
@@ -102,8 +104,8 @@ async function refreshCards(){
 function picker(key,i=-1,k=0){
  if(key==='角色'&&d.multi&&i===-1){i=d.cast.findIndex(r=>!r[0]);if(i<0)i=0}
  let m=modal('选择'+key),input=el('input');input.type='search';input.placeholder='搜索中文、作品或英文关键词';m.append(input);
- let tools=el('div','bar');m.append(tools);
- const cards=db.cards[key];
+ let tools=el('div','bar pickerTools');m.append(tools);
+ const cards=key==='角色'?{}:db.cards[key];
  let values=db.catalog[key],keys=Object.keys(values),active=i>=0?d.cast[i][k]:d.choices[key];
  function choose(v){
   if(i>=0){d.cast[i][k]=v}
@@ -114,7 +116,7 @@ function picker(key,i=-1,k=0){
   }}
   closeModal();update();if(i>=0&&k)personal(i)
  }
- let mine=false,own=db.custom[key]||{};
+ let favoritesOnly=false,mine=false,own=db.custom[key]||{};
  if(key!=='角色'){
   btn(tools,'新增'+key,()=>editCard(),'primary','plus');
   let filter=btn(tools,'我的预设 · '+Object.keys(own).length,()=>{mine=!mine;filter.classList.toggle('on',mine);draw()},'pill');
@@ -150,14 +152,21 @@ function picker(key,i=-1,k=0){
  }
  let series='全部作品';
  if(key==='角色')tools.append(chooseSelect([series,...new Set(keys.map(v=>v.split(' · ')[0]))],series,v=>{series=v;draw()}));
+ if(key==='角色'){
+  const batch=btn(tools,L('补齐头像','Fill portraits'),fillPortraits,'quiet');batch.hidden=true;
+  const stars=btn(tools,L('常用','Starred'),()=>{favoritesOnly=!favoritesOnly;batch.hidden=!favoritesOnly;stars.classList.toggle('on',favoritesOnly);draw()},'pill')
+ }
  if(key==='角色')btn(tools,'自定义角色',newPerson,'quiet','plus');tools.append(el('div','grow'));btn(tools,'不使用',()=>choose(''),'quiet','x');
  let local;
  if(cards){
+  if(key!=='场景'){
+   const real=btn(tools,L('只看实图','With art'),()=>{onlyArt=!onlyArt;real.classList.toggle('on',onlyArt);draw()},'pill')
+  }
   let toggle=btn(tools,L('列表','List'),()=>{list=!list;toggle.textContent=list?L('图卡','Cards'):L('列表','List');draw()},'pill');
   local=btn(tools,showLocalCards?L('隐藏作品','Hide results'):L('显示作品','Show results'),()=>{showLocalCards=showLocal=!showLocal;local.textContent=showLocal?L('隐藏作品','Hide results'):L('显示作品','Show results');draw()},'quiet');
-  m.append(el('small','cardNote',L('点击选用 · 右上角放大或换封面 · ♥ 本机作品','Click to select · Expand to preview or set cover · ♥ local')))
+  m.append(el('small','cardNote',L('点击选用 · 右上角放大 · Anima 为生成样图 · ♥ 本机作品','Click to select · Expand to inspect · Anima sample · ♥ local')))
  }
- let list=false,showLocal=showLocalCards;
+ let list=false,onlyArt=false,showLocal=showLocalCards;
  function coverFor(v){
   const slot=key+'/'+v;
   return [db.covers[slot],examples[slot]].find(name=>name&&files.some(f=>f[1]===name))
@@ -173,12 +182,28 @@ function picker(key,i=-1,k=0){
   details.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();back()}};
   const head=el('div','bar');details.append(head);
   const ret=btn(head,L('返回','Back'),back,'quiet');
-  head.append(el('div','grow'));btn(head,L('选用这张卡','Use preset'),()=>choose(v),'primary');
+  const pageStep=dir=>{
+   const options=Array.from(result.querySelectorAll('.inspectCard')),index=options.findIndex(x=>x.dataset.key===v);
+   if(index===-1||options.length<2)return;
+   const next=options[(index+dir+options.length)%options.length];
+   back();inspect(next.dataset.key,next)
+  };
+  head.append(el('div','grow'));
+  btn(head,'←',()=>pageStep(-1),'pill').title=L('上一张','Previous');
+  btn(head,'→',()=>pageStep(1),'pill').title=L('下一张','Next');
+  details.addEventListener('keydown',event=>{
+   if(event.target.tagName==='INPUT')return;
+   if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();event.stopPropagation();pageStep(event.key==='ArrowLeft'?-1:1)}
+  });
+  btn(head,L('选用这张卡','Use preset'),()=>choose(v),'primary');
   const body=el('div','cardBody'),art=el('div','cardArt'),side=el('div','cardSide');
   details.append(body);body.append(art,side);
   const recipe=cards[v],label=recipe?.split('|')[0];
-  side.append(el('h2','',label?L(short(v),label):short(v)),el('p','cardPrompt',values[v]));
+  side.append(el('h2','',label?L(short(v),label):short(v)),el('p','cardPrompt',key==='角色'?[values[v],db.profiles[values[v]]].filter(Boolean).join(' · '):values[v]));
   const controls=el('div','bar'),status=el('small');side.append(controls,status);
+  if(key!=='场景'){
+   const make=btn(side,L('生成一张样图 · 存入图库','Render sample to gallery'),()=>previewOne(key,v,make,status),'pill','spark')
+  }
   let saving=false;
   async function pin(name){
    if(saving)return;
@@ -195,13 +220,16 @@ function picker(key,i=-1,k=0){
   function show(){
    release(art);release(controls);
    let photo=showLocal&&coverFor(v);
+   const bundled=db.samples.includes(slot);
    if(photo)thumb(art,photo,960);
+   else if(bundled)sampleImage(art,slot);
    else if(recipe)art.append(sketch(key,recipe));
    else art.append(el('p','',L('可以从图库选一张封面','Choose a gallery cover')));
-   if(photo&&recipe)btn(controls,L('对照示意图','Compare sketch'),()=>{
+   if((photo||bundled)&&recipe)btn(controls,L('对照示意图','Compare sketch'),()=>{
     if(art.querySelector('img')){release(art);art.append(sketch(key,recipe))}
-    else{release(art);thumb(art,photo,960)}
+    else{release(art);if(photo)thumb(art,photo,960);else sampleImage(art,slot)}
    },'pill');
+   if(photo&&bundled)btn(controls,L('内置样图','Built-in sample'),()=>{release(art);sampleImage(art,slot)},'pill');
    if(db.covers[slot])btn(controls,L('恢复自动','Restore auto'),()=>pin(''),'quiet')
   }
   show();
@@ -231,18 +259,29 @@ function picker(key,i=-1,k=0){
  }
  let result=el('div');result.id='results';result.style.marginTop='12px';m.append(result);
  function draw(){
-  release(result);result.classList.toggle('visualGrid',!!cards&&!list);let q=input.value.trim().toLowerCase();
+  release(result);result.classList.toggle('visualGrid',!!cards&&!list);result.dataset.group=key;let q=input.value.trim().toLowerCase();
   for(let v of keys){
    let personalCard=Object.hasOwn(own,v);if(mine&&!personalCard)continue;
+   if(favoritesOnly&&!prefs.roles?.includes(v))continue;
    if(series!=='全部作品'&&!v.startsWith(series+' · '))continue;
+   if(onlyArt&&!db.samples.includes(key+'/'+v)&&!(showLocal&&coverFor(v)))continue;
    const recipe=cards?.[v],label=recipe?.split('|')[0];
    if(!(v+' '+(label||'')+' '+values[v]).toLowerCase().includes(q))continue;
    let parent=result;if(personalCard){parent=el('div','ownCard');result.append(parent)}
    let wrap=parent;
    if(cards){wrap=el('div','cardWrap');parent.append(wrap)}
    let b=btn(wrap,'',()=>choose(v),'option'+(v===active?' on':''));
+   if(key==='角色'&&!list){
+    const star=btn(wrap,prefs.roles?.includes(v)?'★':'☆',async()=>{
+     star.disabled=true;
+     try{prefs.roles=await call('star_role',v);star.textContent=prefs.roles.includes(v)?'★':'☆';if(favoritesOnly)draw()}
+     finally{star.disabled=false}
+    },'starRole');
+    star.title=L('加入或移出常用角色','Toggle starred character')
+   }
    let cover=coverFor(v);
    if(!list&&showLocal&&cover&&files.some(x=>x[1]===cover)){thumb(b,cover,320);if(cards)b.append(el('em','localMark','♥'))}
+   else if(!list&&db.samples.includes(key+'/'+v)){sampleImage(b,key+'/'+v);b.append(el('em','sampleTag','Anima'))}
    else if(!list&&recipe)b.append(sketch(key,recipe));
    else if(key==='角色'){let avatar=el('div','avatar',short(v).slice(0,1));avatar.style.setProperty('--tone',v.charCodeAt(v.length-1)%360);b.append(avatar)}
    b.append(el('span','',label?L(short(v),label):short(v)),el('small','',key==='角色'?v.split(' · ')[0]+' · '+values[v]:values[v]));
@@ -254,7 +293,7 @@ function picker(key,i=-1,k=0){
    }
    b.title=values[v]
   }
-  if(!result.childElementCount)result.append(el('small','','没有匹配的预设'))
+  if(!result.childElementCount)result.append(el('small','emptyCards',favoritesOnly?L('点角色头像上的星星，将角色加入常用。','Star a character to see them here.'):'没有匹配的预设'))
  }
  result.onGalleryChange=()=>{
   const y=result.scrollTop;draw();result.scrollTop=y;
@@ -353,7 +392,7 @@ async function selectArt(name){
 }
 let loading=0;const todo=[];
 function drain(){while(loading<4&&todo.length){let {img,name,size}=todo.shift();if(!img.isConnected)continue;loading++;
- call('image',name,size).then(src=>{if(img.isConnected)img.src=src}).catch(()=>{}).finally(()=>{loading--;drain()})}}
+ (img.dataset.sample?call('sample',img.dataset.sample):call('image',name,size)).then(src=>{if(img.isConnected)img.src=src}).catch(()=>{}).finally(()=>{loading--;drain()})}}
 let observer=new IntersectionObserver(items=>{for(let item of items)if(item.isIntersecting){let img=item.target;observer.unobserve(img);todo.push({img,name:img.dataset.name,size:+img.dataset.size})}drain()},{rootMargin:'150px'});
 function thumb(parent,name,size=180){let img=el('img');img.dataset.name=name;img.dataset.size=size;img.alt='';parent.append(img);observer.observe(img)}
 function release(parent){parent.querySelectorAll('img').forEach(img=>observer.unobserve(img));parent.replaceChildren()}
@@ -393,7 +432,7 @@ function restore(){
   v.text=r.description??(r.prompt||active.text||'').split('\n').filter(x=>!parts.includes(x)).join('\n');
   v.choices=r.choices||{};for(let key of Object.keys(v.choices))if(!db.catalog[key]?.[v.choices[key]])delete v.choices[key];
   v.multi=!!r.multi;if(v.multi)v.cast=r.cast.map(row=>row.map(t=>t==='不使用'?'':t));
-  for(let k of ['mode','preset','regional','enhance','face','hand','export','strength','trigger','fidelity'])if(s[k]!==undefined)v[k]=s[k];
+  for(let k of ['mode','preset','splits','regional','enhance','face','hand','export','strength','trigger','fidelity'])if(s[k]!==undefined)v[k]=s[k];
   v.seed=r.seed??active.seed;v.reference=r.reference||'';v.focus=r.focus||null;v.refMode=s.ref_mode||'角色';v.interaction=r.interaction||'各自动作';
   v.pack=s.lora&&s.lora!=='关闭'?s.lora:'';v.compiled=r.compiled??!r.prompt;d=v;undo=null;render();save();toast('已恢复创作设置')
  })
@@ -421,7 +460,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.4.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.5 Preview'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');

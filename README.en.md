@@ -37,6 +37,22 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 
 </details>
 
+## 1.5 preview · Arrange your cast
+
+![Portrait library](docs/portraits.png)
+
+| Outfits | Poses |
+|---|---|
+| ![Outfit library](docs/outfit15.png) | ![Pose library](docs/motion15.png) |
+
+The preview includes 15 character portraits, 55 outfits and 30 pose samples generated locally with Anima Turbo. They illustrate the presets and may differ from your renders. In the character picker, star a favorite and choose **Starred → Fill portraits** to queue up to eight missing portraits. The confirmation lists the jobs. Renders use your GPU and go to your local gallery. You can also choose an individual cover or switch to the original pose sketch.
+
+| Position editor | Two-character run |
+|---|---|
+| ![Reorder and resize regions](docs/composition.png) | ![60/40 example](docs/duo.webp) |
+
+In Group mode open **Layout**, drag portraits to swap people, then move dividers to adjust guidance. Arrow buttons swap adjacent slots. Each person keeps their pose, expression and outfit. Apply guidance to save the layout to the draft. Regional conditioning works horizontally and does not guarantee exact positions. Changing the number of characters resets the widths.
+
 <!-- APP_GUIDE -->
 ## 1.4.0 · Meet your studio cat
 

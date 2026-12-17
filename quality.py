@@ -1,18 +1,29 @@
 """Optional ComfyUI graph stages using core nodes only."""
 
 
-def regional_guidance(graph, prompts, second=False):
+def layout_edges(count, splits=None):
+    if not splits:
+        return [i/count for i in range(count+1)]
+    if not isinstance(splits,list) or len(splits)!=count-1 or any(type(x)!=int for x in splits):
+        raise ValueError("请重新设置人物分区")
+    edges=[0,*splits,100]
+    if any(b-a<16 for a,b in zip(edges,edges[1:])):
+        raise ValueError("人物分区过窄，请重新设置")
+    return [x/100 for x in edges]
+
+
+def regional_guidance(graph, prompts, second=False, splits=None):
     # Keep the complete scene as the main condition across the whole canvas.
     positive = ["4", 0]
     count = len(prompts)
     size = graph["12" if second else "6"]["inputs"]
-    width = size["width"] // count
+    boundaries = [round(size["width"]*x/16)*16 for x in layout_edges(count,splits)]
     for index, prompt in enumerate(prompts):
         encode, area, combine = (str((50 if second else 20) + 3 * index + offset) for offset in range(3))
         graph[encode] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": prompt}}
         graph[area] = {"class_type": "ConditioningSetArea", "inputs": {
-            "conditioning": [encode, 0], "width": width, "height": size["height"],
-            "x": index * width, "y": 0, "strength": 0.38,
+            "conditioning": [encode, 0], "width": boundaries[index+1]-boundaries[index], "height": size["height"],
+            "x": boundaries[index], "y": 0, "strength": 0.38,
         }}
         graph[combine] = {"class_type": "ConditioningCombine", "inputs": {
             "conditioning_1": positive, "conditioning_2": [area, 0],
@@ -21,7 +32,7 @@ def regional_guidance(graph, prompts, second=False):
     graph["13" if second else "7"]["inputs"]["positive"] = positive
 
 
-def refine(graph):
+def refine(graph,splits=None):
     size = graph["6"]["inputs"]
     graph["12"] = {"class_type": "LatentUpscale", "inputs": {
         "samples": ["7", 0], "upscale_method": "bislerp", "crop": "disabled",
@@ -34,7 +45,7 @@ def refine(graph):
     regions = [node["inputs"]["text"] for k,node in graph.items()
                if 20 <= int(k) < 40 and node["class_type"] == "CLIPTextEncode"]
     if regions:
-        regional_guidance(graph, regions, second=True)
+        regional_guidance(graph, regions, second=True, splits=splits)
     graph["8"] = {"class_type": "VAEDecodeTiled", "inputs": {
         "samples": ["13", 0], "vae": ["3", 0], "tile_size": 512, "overlap": 64,
         "temporal_size": 64, "temporal_overlap": 8,
