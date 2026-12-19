@@ -52,7 +52,7 @@ function clearChoices(){if(db.bindings[db.catalog['角色'][d.choices['角色']]
 function example(){undo=null;d.focus=null;d.text='sunlit garden after rain, dappled light through leaves, natural pose, gentle smile';d.multi=false;d.choices={'角色':'邦邦 · 丰川祥子','服装':'格纹背带裙'};d.pack='';d.reference='';update()}
 async function tidy(){if(undo!==null){d.text=undo;undo=null}else{let v=await call('tidy',d.text,d.multi);if(d.text===v)return toast('没有重复行或可展开的标签，原文已保留');undo=d.text;d.text=v}update()}
 $('input').oninput=()=>{delete d.negativeExtra;d.text=$('input').value;d.compiled=false;undo=null;writing();save()};
-function writing(){$('dreamHint').textContent=L('只用下方描述和当前画质画一张，不套用手动预设。','One image using the brief and quality only.');$('askWriter').textContent=L('英文预览','English preview');$('dream').textContent=L('✦ 一句话画图','✦ Just draw');$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
+function writing(){visionLabel();$('dreamHint').textContent=L('只用下方描述和当前画质画一张，不套用手动预设。','One image using the brief and quality only.');$('askWriter').textContent=L('英文预览','English preview');$('dream').textContent=L('✦ 一句话画图','✦ Just draw');$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
 function count(step){d.count=Math.min(8,Math.max(1,d.count+step));$('amount').textContent=d.count+' 张';save()}
 const look={'角色':['person','#fce6ed','#cd5479'],'场景':['canvas','#def2eb','#388873'],'画风':['brush','#f0e7ff','#8764c1'],'服装':['shirt','#ffedd7','#b87535'],'动作':['pose','#e2ecff','#577ec3'],'表情':['face','#ffefce','#c88935'],'袜装':['sock','#e6edf9','#6280af'],'面部细节':['eye','#fce6f1','#b85f95']};
 function chooseSelect(values,value,fn){let s=el('select');for(let v of values)s.add(new Option(v,v,false,value===v));s.onchange=()=>fn(s.value);return s}
@@ -420,6 +420,7 @@ function details(){
  let m=modal('作品信息');m.append(el('b','',current),el('p','',meta.size.join(' × ')+' px    /    种子 '+(meta.seed||'未知')));
  if(d.choices['角色'])btn(m,'设为'+short(d.choices['角色'])+'的封面',async()=>{db.covers=await call('cover',d.choices['角色'],current);closeModal();toast('已更新角色封面')},'pill');
  let p=el('p','section',meta.text||meta.recipe.prompt||'没有可读取的提示词');p.style='max-height:260px;overflow:auto;user-select:text';m.append(p);
+ if(meta.recipe.vision)showVision(m,meta.recipe.vision);
  btn(m,'复用设置',restore,'primary','reset');btn(m,'用作参考',()=>setRef(current),'','photos');btn(m,'打开目录',()=>call('folder'),'','folder')
 }
 async function retouch(){
@@ -465,7 +466,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.8.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.9.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -545,7 +546,13 @@ async function poll(){
   $('progress').hidden=!j;
   if(j){$('progress').style.setProperty('--pct',j.step+'%');$('progress').lastElementChild.textContent=(j.count>1?(j.position||1)+'/'+j.count+' · ':'')+j.message}
   if(jobs.output&&jobs.output.name!==latest){latest=jobs.output.name;await selectArt(latest);revision=-1}
-  let done=jobs.recent[0];if(done&&lastJob!==done.id){lastJob=done.id;toast(done.error?done.message:'任务 #'+done.id+' '+done.message)}
+  let done=jobs.recent[0];if(done&&lastJob!==done.id){lastJob=done.id;
+  if(done.id===lastDream?.id&&!dreamBusy){
+   dreamNote(done.message);
+   if(done.vision)btn($('dreamInfo'),L('看报告','Report'),()=>visionReport(done),'quiet');
+   if(done.image===current)meta=await call('info',current)
+  }
+  toast(done.error?done.message:'任务 #'+done.id+' '+done.message)}
   if(dialogName==='queue')drawQueue();refreshFitting()
  }finally{polling=false}
 }
@@ -818,6 +825,7 @@ async function dream(change=''){
   if(plan.error){message=plan.error;return}
   if(!change&&before!==d.text){message=L('描述已修改，未提交旧内容。','Brief changed. Nothing queued.');return}
   const job=defaults();
+  job.vision=status.vision?(prefs.vision||'check'):'off';
   job.mode=prior?.mode||d.mode;
   const {checks}=await call('setup',prefs.lang);
   if(!checks[job.mode])job.mode=checks['快速预览']?'快速预览':'精细插画';
@@ -828,9 +836,58 @@ async function dream(change=''){
   if(!change&&before!==d.text){message=L('内容已变更，请重新生成','Brief changed. Please retry.');return}
   const result=await call('submit',job);
   if(result.error){message=result.error;return}
-  lastDream={plan,mode:job.mode,seed:job.seed,history:[...(prior?.history||[]),brief]};
+  lastDream={id:result.id,plan,mode:job.mode,seed:job.seed,history:[...(prior?.history||[]),brief]};
   message='#'+result.id+' · '+L('已排队','Queued')+' · '+(plan.cast.map(r=>short(r[0])).join('、')||short(plan.choices['角色'])||L('自由创作','Free scene'));
   go('home');await poll()
  }catch(e){message=e.message||L('请稍后重试','Please retry')}
  finally{dreamBusy=false;$('dream').disabled=false;dreamNote(message)}
+}
+
+function visionLabel(){
+ const mode=prefs.vision||'auto';
+ $('visionMode').textContent=L('看图检查 · ','Review · ')+({auto:L('自动','Auto'),off:L('关','Off'),check:L('仅提示','Report'),repair:L('可补画一次','One retry')})[mode]
+}
+async function visionPanel(){
+ const m=modal(L('猫猫看图','Local review'),'vision');
+ const panel=el('div');m.append(panel);
+ const status=await call('writer_status');if(!panel.isConnected)return;
+ panel.className='reviewSettings';
+ panel.append(el('p','',L('只检查「一句话画图」和「继续改」的新作品。图片留在本机。每次看图约需十几秒，检查全身时可能更久。','Reviews new Just draw and Refine results locally. Allow extra time for full-body framing.')));
+ async function choose(mode){
+  await call('vision_mode',mode);prefs.vision=mode;visionLabel();closeModal()
+ }
+ if(!status.vision){
+  const note=el('p','',L('从 Hugging Face 和 GitHub 下载视觉组件。已有 2B 约需 668 MB，否则约需 2 GB。','Downloads from Hugging Face and GitHub. About 668 MB with 2B installed, otherwise about 2 GB.'));
+  panel.append(note);
+  const install=btn(panel,L('安装并开启检查','Install review'),async()=>{
+   install.disabled=true;note.textContent=L('正在下载并核验，请稍候…','Downloading and verifying…');
+   const res=await call('install_vision');
+   if(res.error){note.textContent=res.error;install.disabled=false;return}
+   if(panel.isConnected)await choose('check')
+  },'primary');
+ }else{
+  panel.append(el('p','',L('可核对人数、脚部入镜和部分场景、动作与衣着。结果可能看错，不能确认具体角色身份。','Checks people, framing and selected visual details. It can make mistakes and cannot verify character identity.')));
+  btn(panel,L('仅提示 · 保留原图','Report only'),()=>choose('check'),'primary');
+  panel.append(el('p','',L('开启补画后，要求全身但复查发现被裁切时，会多画一张并保留两版。','Optional retry adds one render for suspected cropping in full-body shots. Both images are kept.')));
+  btn(panel,L('允许补画一次','Allow one retry'),()=>choose('repair'),'pill')
+ }
+ btn(panel,L('关闭检查','Disable'),()=>choose('off'),'quiet')
+}
+function showVision(m,v){
+ const box=el('div','visionCard');m.append(box);
+ box.append(el('b','',L('猫猫观察 · 仅供参考','Local observations · Approximate')));
+ box.append(el('p','',L('主体人数 ','People ')+v.people+L('   /   脚部入镜 ','   /   Feet visible ')+({yes:L('是','Yes'),no:L('否','No'),unclear:L('不确定','Unclear')})[v.feet]));
+ for(const [label,key] of [[L('场景','Scene'),'setting'],[L('服装','Outfit'),'outfit'],[L('动作','Pose'),'action']]){
+  box.append(el('p','',label+'  ·  '+v[key]))
+ }
+ const labels={'人数可能不符':'Check subject count','脚部可能被裁切':'Feet may be cropped','全身构图待确认':'Check full-body framing','请核对挥手动作':'Check wave','请核对蓝色裙装':'Check dress color'};
+ const problems=v.problems.map(p=>L(p,labels[p]||'Check setting'));
+ box.append(el('b','',problems.join(' / ')||L('已检查项中未发现明显冲突','No obvious mismatch in checked fields')))
+}
+function visionReport(job){
+ const m=modal(L('本次看图结果','Review results'));
+ showVision(m,job.vision);
+ for(const [name,label] of [[job.first,L('看原图','First')],[job.image,L('看结果','Result')]]){
+  if(name&&files.some(f=>f[1]===name))btn(m,label,()=>{closeModal();go('home');selectArt(name)},'pill')
+ }
 }

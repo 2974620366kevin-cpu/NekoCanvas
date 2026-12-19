@@ -37,6 +37,10 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 
 </details>
 
+## 1.9 · Local image review
+
+**Review** beside Just draw offers optional CPU vision with Qwen3.5-2B and its [F16 projector](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF). Download about 668 MB with 2B already installed, otherwise about 2 GB. Images stay local. Auto mode reports only when installed. Disable or allow one extra render for suspected cropping. Full-body requests get an extra check. Look in image details for results. Reports are estimates, not identity or anatomy verification. Both renders remain in the gallery.
+
 ## 1.8 · Just draw
 
 Write a Chinese brief and press **Just draw** to queue one image using your current quality. Manual presets, references and packs stay separate. First use offers the optional 0.8B download. If both models are installed this path uses 2B. Use **Refine** in the current session to redraw the last brief with the same seed. The model may still change details. For full manual control use the regular generation button.
@@ -79,9 +83,9 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 1.8.0 · Meet your studio cat
+## 1.9.0 · Meet your studio cat
 
-Download **NekoCanvas-v1.8.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+Download **NekoCanvas-v1.9.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

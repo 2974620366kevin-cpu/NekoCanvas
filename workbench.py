@@ -277,10 +277,32 @@ class Desktop(PackLibrary):
         finally:
             writer.LOCK.release()
 
+    def vision_mode(self,mode):
+        if mode not in ('off','check','repair'):
+            raise ValueError('Unknown mode')
+        with self._lock:
+            prefs=studio.read_json(PREFS,{})
+            prefs['vision']=mode
+            studio.write_json(PREFS,prefs)
+        return True
+
+    def install_vision(self):
+        import vision
+        if not vision.writer.LOCK.acquire(False):
+            return dict(error='助手忙，请稍后再试 / Assistant busy')
+        try:
+            vision.install(a.INSTALL/'NekoCanvas-AI')
+            return dict(ready=True)
+        except Exception as exc:
+            return dict(error=str(exc))
+        finally:
+            vision.writer.LOCK.release()
+
     def writer_status(self):
+        import vision
         import local_writer as writer
         folder=a.INSTALL/'NekoCanvas-AI'
-        return dict(ready=[n for n in writer.MODELS if writer.installed(folder,n)],
+        return dict(vision=vision.ready(folder),ready=[n for n in writer.MODELS if writer.installed(folder,n)],
                     busy=writer.LOCK.locked(),progress=writer.progress)
 
     def writer_run(self,size,text,install=False):
@@ -526,11 +548,14 @@ class Desktop(PackLibrary):
             if any(not (ROOT/'detectors'/f'{k}.onnx').is_file() for k in repairs):
                 raise ValueError('请先安装细化检测模型，或取消对应选项')
             faces=[bindings.get(person[0]) for person in cast] if d['face'] else []
-            for i in range(d['count']):
+            import vision
+            checking=d.get('vision') in ('check','repair') and d['count']==1
+            message='已保存'
+            for i in range(2 if checking else d['count']):
                 if i and job.get('stop'):
                     break
-                job['position']=i+1
-                seed=(int(d['seed'])+i)%2**64
+                job['position']=1 if checking else i+1
+                seed=(int(d['seed'])+(0 if checking else i))%2**64
                 recipe=dict(negativeExtra=d.get('negativeExtra',''),prompt=prompt,fragments=fragments,seed=seed,choices=d['choices'],settings=settings,
                             multi=bool(cast),cast=d['cast'] if cast else [],interaction=d['interaction'],
                             reference=str(ref or ''),focus=d.get('focus'),compiled=d.get('compiled',False),
@@ -545,7 +570,35 @@ class Desktop(PackLibrary):
                 studio.write_json(studio.recipe_path(result),recipe)
                 job['image']=result.name
                 self._output=dict(id=job['id'],index=i,name=result.name)
-            job.update(message='已停止' if job.get('stop') else '已保存',step=100)
+                if checking:
+                    try:
+                        report('猫猫正在看图 · 人数、构图与场景')
+                        review=vision.inspect(a.INSTALL/'NekoCanvas-AI',result,d)
+                        recipe['vision']=review
+                        if result.is_file() and result.stat().st_mtime_ns==recipe['image_stamp']:
+                            studio.write_json(studio.recipe_path(result),recipe)
+                        job['vision']=review
+                        fix=vision.correction(review)
+                        if fix and not i and d['vision']=='repair' and not job.get('stop') and result.is_file():
+                            job['first']=result.name
+                            if cast and d['interaction']=='各自动作' and re.search(r'walk(?:ing)? (?:together|side by side)',d['text'],re.I):
+                                # The walking preset already supplies the framing tags.
+                                caption=re.sub(r'^full body, feet in frame[.]\s*','',d['text'],flags=re.I)
+                                d=dict(d,text=caption,interaction='并肩散步',regional=False)
+                            else:
+                                d=dict(d,text=fix[0]+d['text'],negativeExtra=', '.join(filter(None,[d.get('negativeExtra'),fix[1]])),regional=False)
+                            prompt,fragments,cast=prepare(d)
+                            settings=dict(settings,regional=False)
+                            report('已保留原图 · 补画全身构图')
+                            continue
+                        message='已保留两版' if i else '已保存'
+                        if review['problems']:
+                            message+=' · '+review['problems'][0]
+                        break
+                    except Exception:
+                        message='图片已保存 · 本次看图未完成'
+                        break
+            job.update(message='已停止' if job.get('stop') else message,step=100)
         except Exception as exc:
             job.update(error=True,message=str(exc)[:400])
         finally:
@@ -563,7 +616,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.8.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.9.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:

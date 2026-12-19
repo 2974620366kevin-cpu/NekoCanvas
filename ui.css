@@ -193,3 +193,8 @@ dialog:has(.fitGrid){width:min(910px,94vw)}
 #dream:hover{filter:brightness(1.1)}
 #dreamInfo:not([hidden]){display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px;padding:6px 10px;background:#f6effc;color:#644371;border-radius:12px;overflow-wrap:anywhere}
 #dreamInfo span{flex:1}
+
+#visionMode{background:#f1ecfc;color:#634580;font-size:12px;padding:5px 10px;border-radius:15px;margin-bottom:7px}
+.visionCard{background:linear-gradient(120deg,#fff2f6,#f5f1ff);border-radius:20px;padding:18px 22px;margin:12px 0;color:#61405c}
+.visionCard p{margin:7px 0}
+.reviewSettings button{margin:4px 10px 4px 0}
