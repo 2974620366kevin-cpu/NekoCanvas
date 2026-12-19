@@ -37,6 +37,14 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 
 </details>
 
+## 1.6 · Plan a scene
+
+Select **Plan** with the description empty to try the built-in example. Review the cast and select **Apply**. Open the prompt check and choose **Model prompts** to see positive, negative and regional text.
+
+![Local two-person preview](docs/duo16.webp)
+
+This local fast render used seed 1600 and a 50/50 split. Poses and expressions may vary. The planner matches preset names, Chinese phrases and known character aliases locally. Write each name before their outfit and pose, separating details with commas. Use 1–4 people. Pair interactions override individual poses unless you choose individual poses only. Check unmatched text, including negations, before rendering. Applying a new group replaces the cast and layout and clears the reference and pack. Use ↶ to undo in this session.
+
 ## 1.5 · Arrange your cast
 
 ![Portrait library](docs/portraits.png)
@@ -45,7 +53,7 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 |---|---|
 | ![Outfit library](docs/outfit15.png) | ![Pose library](docs/motion15.png) |
 
-The library includes 46 character portraits, 55 outfits and 30 pose samples generated locally with Anima Turbo. They illustrate the presets and may differ from your renders. In the character picker, star a favorite and choose **Starred → Fill portraits** to queue up to eight missing portraits. The confirmation lists the jobs. Renders use your GPU and go to your local gallery. You can also choose an individual cover or switch to the original pose sketch.
+The library includes 77 character portraits, 55 outfits and 30 pose samples generated locally with Anima Turbo. They illustrate the presets and may differ from your renders. In the character picker, star a favorite and choose **Starred → Fill portraits** to queue up to eight missing portraits. The confirmation lists the jobs. Renders use your GPU and go to your local gallery. You can also choose an individual cover or switch to the original pose sketch.
 
 | Position editor | Two-character run |
 |---|---|
@@ -61,9 +69,9 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 1.5.0 · Meet your studio cat
+## 1.6.0 · Meet your studio cat
 
-Download **NekoCanvas-v1.5.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+Download **NekoCanvas-v1.6.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

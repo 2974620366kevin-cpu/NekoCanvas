@@ -262,6 +262,24 @@ class Desktop(PackLibrary):
                 continue
         return results
 
+    def direct(self, text):
+        import director
+        return director.parse(text, CAT, a.CHARACTERS, a.PAIR_ACTIONS)
+
+    def preview_prompt(self, d):
+        try:
+            text, fragments, cast = prepare(d)
+            pos, neg, regions = a.compile_prompt(
+                text, lambda _: None, d['mode'], preset=d['preset'], cast=cast,
+                interaction=d['interaction'], regional=d['regional'],
+                repairs=d['face'] or d['hand'], selected_role=fragments.get('角色'),
+                reference=self._ref.get(d.get('reference')) if not cast else None,
+                reference_mode=a.REFERENCE_MODES[d['refMode']], compiled=d.get('compiled', False),
+                trigger=d['trigger'] if d['pack'] else '')
+            return dict(positive=pos, negative=neg, regions=regions or [])
+        except Exception as exc:
+            return dict(error=str(exc))
+
     def inspect_prompt(self,data):
         try:
             text,fragments,cast=prepare(data)
@@ -504,7 +522,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.5.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.6.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked():

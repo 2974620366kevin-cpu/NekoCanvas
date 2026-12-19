@@ -1,4 +1,4 @@
-﻿# NekoCanvas 1.5.0 · Windows PowerShell 5.1 / Windows x64
+﻿# NekoCanvas 1.6.0 · Windows PowerShell 5.1 / Windows x64
 $script:cn = [Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*'
 function Get-NekoText($Chinese,$English) {
     if ($script:cn) { return $Chinese }
@@ -56,7 +56,7 @@ function Show-NekoWizard {
     Add-Type -AssemblyName System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
     $form = New-Object Windows.Forms.Form
-    $form.Text = 'NekoCanvas   /   v1.5.0'
+    $form.Text = 'NekoCanvas   /   v1.6.0'
     $form.StartPosition = 'CenterScreen'
     $form.ClientSize = New-Object Drawing.Size(630,526)
     $form.FormBorderStyle='FixedDialog'

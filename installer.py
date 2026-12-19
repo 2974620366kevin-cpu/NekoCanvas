@@ -49,7 +49,7 @@ def fetch(url, target, size, sha, progress=lambda x: None):
             if offset > size:
                 raise ValueError(f"Unexpected partial file: {partial}")
             if offset < size:
-                headers = {"Accept-Encoding": "identity", "User-Agent": "NekoCanvas/1.5.0"}
+                headers = {"Accept-Encoding": "identity", "User-Agent": "NekoCanvas/1.6.0"}
                 if offset:
                     headers["Range"] = f"bytes={offset}-"
                 with urlopen(Request(url, headers=headers), timeout=90) as response:

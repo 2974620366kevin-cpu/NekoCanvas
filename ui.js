@@ -52,7 +52,7 @@ function clearChoices(){if(db.bindings[db.catalog['角色'][d.choices['角色']]
 function example(){undo=null;d.focus=null;d.text='sunlit garden after rain, dappled light through leaves, natural pose, gentle smile';d.multi=false;d.choices={'角色':'邦邦 · 丰川祥子','服装':'格纹背带裙'};d.pack='';d.reference='';update()}
 async function tidy(){if(undo!==null){d.text=undo;undo=null}else{let v=await call('tidy',d.text,d.multi);if(d.text===v)return toast('没有重复行或可展开的标签，原文已保留');undo=d.text;d.text=v}update()}
 $('input').oninput=()=>{d.text=$('input').value;d.compiled=false;undo=null;writing();save()};
-function writing(){$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
+function writing(){$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
 function count(step){d.count=Math.min(8,Math.max(1,d.count+step));$('amount').textContent=d.count+' 张';save()}
 const look={'角色':['person','#fce6ed','#cd5479'],'场景':['canvas','#def2eb','#388873'],'画风':['brush','#f0e7ff','#8764c1'],'服装':['shirt','#ffedd7','#b87535'],'动作':['pose','#e2ecff','#577ec3'],'表情':['face','#ffefce','#c88935'],'袜装':['sock','#e6edf9','#6280af'],'面部细节':['eye','#fce6f1','#b85f95']};
 function chooseSelect(values,value,fn){let s=el('select');for(let v of values)s.add(new Option(v,v,false,value===v));s.onchange=()=>fn(s.value);return s}
@@ -465,7 +465,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.5.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.6.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -488,6 +488,7 @@ async function review(){
  for(let person of response.people)m.append(el('p','section',person));
  let raw=el('p','section',response.text||'已使用人物和互动设置');raw.style='user-select:text;max-height:280px;overflow:auto';m.append(raw);
  m.append(el('p','','这里展示预设和手写描述。生图时会再补充角色特征与质量词。'));
+ const preview=btn(m,L('查看模型提示词','Model prompts'),()=>previewModel(m,preview));preview.id='modelPreview';
  btn(m,'返回编辑',closeModal,'primary')
 }
 async function generate(approved=false){
@@ -653,4 +654,71 @@ async function setupGuide(){
   }
   item.append(line.slice(index));content.append(item)
  }
+}
+
+let directorUndo=null;
+const example16='右边是千早爱音穿格纹背带裙，挥手，左边是丰川祥子穿深蓝风衣，微笑，雨后街道，正面全身';
+async function directScene(sample=false){
+ const before=JSON.stringify(d),source=sample?example16:d.text.trim();
+ const plan=source?await call('direct',source):null;
+ if(before!==JSON.stringify(d))return;
+ const m=modal(L('智能拆解','Scene planner'),'director');
+ const note=t=>m.append(el('p','',t));
+ if(!plan||plan.error){
+  note(plan?.error||L('先写名字，再写这个人的穿着和动作。用逗号分隔细节。','Write each name before their outfit and action. Separate details with commas.'));
+  note(example16);
+  btn(m,L('预览这个例子','Preview example'),()=>directScene(true),'primary');
+  return
+ }
+ note(source);
+ const single=plan.choices['角色'],group=plan.cast.length>0;
+ const people=group?plan.cast:single?[[single,...['动作','表情','服装'].map(k=>plan.choices[k])]]:[];
+ if(!people.length&&d.multi&&['动作','表情','服装'].some(k=>plan.choices[k])){
+  note(L('合绘请在动作、表情或服装前写上人物名字。','Add names before individual details in group mode.'));return
+ }
+ const cards=el('div','directorCards');m.append(cards);
+ people.forEach(([name,...details],i)=>{
+  const item=el('div','directorPerson'),box=el('div','directorFace'),info=el('div');
+  cards.append(item);item.append(box,info);portrait(box,name);
+  info.append(el('small','',group?L('从左起 ','From left ')+(i+1):L('主角','Lead')),el('b','',short(name)),el('span','',details.filter(Boolean).map(short).join(' · ')||L('自由发挥','Open')))
+ });
+ const shared=['场景','画风',...(!people.length?['动作','表情','服装']:[])].map(k=>plan.choices[k]).filter(Boolean);
+ if(shared.length)note(shared.join('  /  '));
+ if(plan.text)note(L('保留描述 · ','Remaining · ')+plan.text);
+ if(plan.text===source&&!shared.length&&!people.length){note(L('没有匹配到预设，试试下方示例。','No match. Try this example.'));btn(m,L('预览示例','Preview example'),()=>directScene(true));return}
+ const changed=group||single&&(d.multi||single!==d.choices['角色']);
+ if(changed)note(L('将重新设置人物与站位，解除参考图和增强包。未指定的场景与画风会保留。','Replaces people and positions, clears reference and pack. Keeps unspecified scene and style.'));
+ if(plan.interaction)note(L('互动优先于个人动作 · ','Overrides individual poses · ')+plan.interaction);
+ const apply=interaction=>{
+  directorUndo=JSON.parse(before);undo=null;
+  if(changed){
+   d.choices=Object.fromEntries(Object.entries(d.choices).filter(([k])=>['场景','画风'].includes(k)));
+   Object.assign(d,{multi:group,splits:[],cast:group?plan.cast:defaults().cast,interaction,reference:'',focus:null,pack:'',trigger:''});
+  }
+  Object.assign(d.choices,plan.choices);d.text=plan.text;
+  closeModal();update();toast(L('已应用，可在智能拆解旁撤销','Applied. Undo beside Scene planner.'))
+ };
+ const bar=el('div','bar');m.append(bar);
+ btn(bar,L('应用到画布','Apply'),()=>apply(plan.interaction||'各自动作'),'primary','wand').id='applyScene';
+ if(plan.interaction&&people.some(r=>r[1]))btn(bar,L('仅用个人动作','Individual poses only'),()=>apply('各自动作'));
+ btn(bar,L('返回编辑','Back'),closeModal)
+}
+function restoreScene(){
+ if(!directorUndo)return;
+ if(!confirm(L('恢复到拆解前？之后的编辑也会撤销。','Restore the draft before planning and discard later edits?')))return;
+ d=directorUndo;directorUndo=null;undo=null;update()
+}
+async function previewModel(m,b){
+ b.disabled=true;b.textContent=L('正在整理…','Preparing…');
+ const res=await call('preview_prompt',d);
+ if(!b.isConnected)return;
+ b.remove();
+ if(res.error){m.append(el('p','',res.error));return}
+ function section(title,value){
+  const part=el('details','modelText');part.append(el('summary','',title),el('p','',value));m.append(part);return part
+ }
+ res.regions.forEach((txt,i)=>section(L('从左起 · ','From left · ')+(i+1),txt).open=true);
+ section(L('正向提示词','Positive'),res.positive).open=!res.regions.length;
+ section(L('负向提示词','Negative'),res.negative);
+ m.querySelector('.modelText')?.scrollIntoView({block:'nearest'})
 }

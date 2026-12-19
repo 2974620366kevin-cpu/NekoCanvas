@@ -449,16 +449,9 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
             return run_workflow(workflow, report)
 
 
-def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
-             preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
-             regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
-             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None, splits=None, selected_role=None):
-    fine = mode == FINE
-    model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
-    if not (INSTALL / "models" / "diffusion_models" / model).is_file():
-        raise RuntimeError(f"模型尚未就绪：{model}")
-    if reference and not (INSTALL / "models" / "loras" / REFERENCE_ADAPTER).is_file():
-        raise RuntimeError(f"参考图模型尚未就绪：{REFERENCE_ADAPTER}")
+def compile_prompt(prompt, report, mode=FAST, reference=None, reference_mode="char",
+                   preset=RECOMMENDED, cast=(), interaction="各自动作", regional=False,
+                   repairs=(), compiled=False, trigger="", patch=None, selected_role=None):
     active_reference = reference_mode if reference else None
     regions = [] if (regional or repairs) and cast else None
     if cast:
@@ -474,6 +467,22 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     negative = negative_prompt(mode, active_reference, preset)
     if cast:
         negative += ", solo, identical twins, duplicate person, extra people, fused bodies, split screen, collage, letterbox bars"
+    return positive, negative, regions
+
+
+def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
+             preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
+             regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
+             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None, splits=None, selected_role=None):
+    fine = mode == FINE
+    model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
+    if not (INSTALL / "models" / "diffusion_models" / model).is_file():
+        raise RuntimeError(f"模型尚未就绪：{model}")
+    if reference and not (INSTALL / "models" / "loras" / REFERENCE_ADAPTER).is_file():
+        raise RuntimeError(f"参考图模型尚未就绪：{REFERENCE_ADAPTER}")
+    positive, negative, regions = compile_prompt(
+        prompt, report, mode, reference, reference_mode, preset, cast, interaction,
+        regional, repairs, compiled, trigger, patch, selected_role)
     if on_prompt:
         on_prompt(positive + ("\n\n分区（从左到右）\n" + "\n".join(regions) if regions else ""), negative)
     start_comfy(report)
@@ -656,7 +665,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v1.5.0 经典版")
+    root.title("NekoCanvas · v1.6.0 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)

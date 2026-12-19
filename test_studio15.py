@@ -57,7 +57,7 @@ class CompositionTests(unittest.TestCase):
         self.assertTrue(review['people'][1].startswith('60–100%'))
 
     def test_catalog_assets(self):
-        for category,total in [('角色',46),('服装',55),('动作',30)]:
+        for category,total in [('角色',77),('服装',55),('动作',30)]:
             self.assertEqual(sum(key.startswith(category+'/') for key in w.SAMPLES),total)
         for key,name in w.SAMPLES.items():
             category,card=key.split('/',1)

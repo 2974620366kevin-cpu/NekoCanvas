@@ -168,3 +168,15 @@ dialog:has(.fitGrid){width:min(910px,94vw)}
 .fitLarge .fitGrid,.fitLarge input[type=search],.fitLarge .fitHint{display:none}
 .fitResults .fitResult .fitView{overflow:hidden}
 .fitResults .fitView:hover img{filter:brightness(1.06)}
+
+.directorCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:12px}
+.directorPerson{display:flex;align-items:center;gap:13px;padding:14px;background:linear-gradient(125deg,#fff0f3,#fff8ef);border:1px solid #f5dce3;border-radius:20px;color:#583f51}
+.directorPerson:nth-child(even){background:linear-gradient(125deg,#f1efff,#fff7fb);border-color:#ebe2fb}
+.directorPerson b,.directorPerson span{display:block;margin-top:4px}
+.directorPerson small{color:#995770}.directorPerson span{font-size:12px}
+.directorFace{position:relative;flex:0 0 68px;height:68px;overflow:hidden;border-radius:50%;box-shadow:0 0 0 3px white}
+.directorFace img,.directorFace .avatar{width:100%;height:100%;object-fit:cover}
+.modelText{padding:12px;margin:10px 0;background:#fff6f8;border-radius:15px;color:#513743}
+.modelText summary{cursor:pointer;font-weight:600}.modelText p{user-select:text;overflow-wrap:anywhere}
+#planScene{background:#fce7ee;color:#96375b;border-radius:12px;padding:5px 9px}
+#restoreScene[hidden]{display:none}

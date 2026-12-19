@@ -37,7 +37,7 @@
 <div id="controls">
 <div class="bar"><h2>创作设置</h2><div class="grow"></div><button onclick="resetForm()" class="quiet"><i data-i="reset"></i>重置</button></div>
 <div class="seg" id="mode"></div>
-<div class="bar caption"><b>画面描述</b><div class="grow"></div><button id="tidy" onclick="tidy()"><i data-i="wand"></i>整理提示词</button></div>
+<div class="bar caption"><b>画面描述</b><div class="grow"></div><button id="restoreScene" hidden onclick="restoreScene()" title="撤销拆解 / Undo">↶</button><button id="planScene" onclick="directScene()">智能拆解</button><button id="tidy" onclick="tidy()"><i data-i="wand"></i>整理提示词</button></div>
 <div id="writing"><textarea id="input" rows="4" placeholder="描述你想画的场景、动作和光线…&#10;也可以在下方挑选角色和画风。"></textarea><div class="bar"><button class="quiet" onclick="example()">填入示例</button><button class="quiet" onclick="review()">检查描述</button><div class="grow"></div><small id="length">0 字</small></div></div>
 <div id="cast"></div>
 <div class="caption bar"><b>灵感预设</b><div class="grow"></div><button class="quiet" onclick="clearChoices()">清空</button></div>
