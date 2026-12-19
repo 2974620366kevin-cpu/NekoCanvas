@@ -37,6 +37,12 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 
 </details>
 
+## 1.7 · Local English prompts
+
+Enter a Chinese brief and select **Local English prompts → Install → Preview English**. Edit or undo before rendering. The optional CPU assistant uses about 561 MB (0.8B) or 1.31 GB (2B) of downloads from GitHub and Hugging Face, stored under NekoCanvas-AI inside ComfyUI. No API key. Check negations, pose and names. Full-body walking mode disables regional guidance. [Eight comparison cases](docs/writer-test.md)
+
+[llama.cpp](https://github.com/ggml-org/llama.cpp) · [Qwen3.5 0.8B GGUF](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) · [2B GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)
+
 ## 1.6 · Plan a scene
 
 Select **Plan** with the description empty to try the built-in example. Review the cast and select **Apply**. Open the prompt check and choose **Model prompts** to see positive, negative and regional text.
@@ -69,9 +75,9 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 1.6.0 · Meet your studio cat
+## 1.7.0 · Meet your studio cat
 
-Download **NekoCanvas-v1.6.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+Download **NekoCanvas-v1.7.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

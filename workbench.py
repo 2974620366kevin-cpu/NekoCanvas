@@ -262,6 +262,32 @@ class Desktop(PackLibrary):
                 continue
         return results
 
+    def writer_status(self):
+        import local_writer as writer
+        folder=a.INSTALL/'NekoCanvas-AI'
+        return dict(ready=[n for n in writer.MODELS if writer.installed(folder,n)],
+                    busy=writer.LOCK.locked(),progress=writer.progress)
+
+    def writer_run(self,size,text,install=False):
+        import local_writer as writer
+        folder=a.INSTALL/'NekoCanvas-AI'
+        if size not in writer.MODELS or not writer.LOCK.acquire(False):
+            return dict(error='助手忙，请稍后再试 / Assistant busy')
+        try:
+            if install:
+                writer.install(folder,size)
+                return dict(ready=True)
+            if not writer.installed(folder,size):
+                return dict(error='请先安装 / Install first')
+            plan=self.direct(text)
+            if 'error' in plan:
+                return plan
+            return writer.translate(folder,size,text,plan,CAT,a.CHARACTERS)
+        except Exception as exc:
+            return dict(error=str(exc))
+        finally:
+            writer.LOCK.release()
+
     def direct(self, text):
         import director
         return director.parse(text, CAT, a.CHARACTERS, a.PAIR_ACTIONS)
@@ -522,10 +548,10 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.6.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.7.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
-        if ui._active or ui._transfer.locked():
+        if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:
             return ui._window.create_confirmation_dialog('退出 NekoCanvas','还有任务在运行，退出会中断队列或下载。确定退出？')
     ui._window.events.closing+=closing
     webview.start(test,ui,gui='edgechromium',icon=str(ROOT/'docs/neko.ico'))

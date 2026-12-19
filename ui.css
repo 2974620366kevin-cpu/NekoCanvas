@@ -180,3 +180,8 @@ dialog:has(.fitGrid){width:min(910px,94vw)}
 .modelText summary{cursor:pointer;font-weight:600}.modelText p{user-select:text;overflow-wrap:anywhere}
 #planScene{background:#fce7ee;color:#96375b;border-radius:12px;padding:5px 9px}
 #restoreScene[hidden]{display:none}
+
+#askWriter{width:100%;padding:8px 12px;margin:0 0 8px;border-radius:14px;color:#80436c;background:linear-gradient(110deg,#ffe8ec,#eee9ff);font-weight:600}
+.writerOptions{display:flex;gap:12px;margin:16px 0}.writerOptions button{display:grid;flex:1;padding:16px;text-align:left;gap:7px;border-radius:16px;border:1px solid #eadfea;background:#fffafb;color:#54394f}
+.writerOptions .selected{border-color:#cf7299;background:#fff0f5;box-shadow:0 0 0 2px #fbe0eb}
+.writerPanel p{overflow-wrap:anywhere}.writerEnglish{width:100%;min-height:110px;border:1px solid #ead5e0;background:#fffafc;border-radius:13px;padding:12px;box-sizing:border-box}

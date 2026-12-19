@@ -52,7 +52,7 @@ function clearChoices(){if(db.bindings[db.catalog['角色'][d.choices['角色']]
 function example(){undo=null;d.focus=null;d.text='sunlit garden after rain, dappled light through leaves, natural pose, gentle smile';d.multi=false;d.choices={'角色':'邦邦 · 丰川祥子','服装':'格纹背带裙'};d.pack='';d.reference='';update()}
 async function tidy(){if(undo!==null){d.text=undo;undo=null}else{let v=await call('tidy',d.text,d.multi);if(d.text===v)return toast('没有重复行或可展开的标签，原文已保留');undo=d.text;d.text=v}update()}
 $('input').oninput=()=>{d.text=$('input').value;d.compiled=false;undo=null;writing();save()};
-function writing(){$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
+function writing(){$('askWriter').textContent=L('✦ 猫猫助手 · 中文转英文','✦ Local English prompts');$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
 function count(step){d.count=Math.min(8,Math.max(1,d.count+step));$('amount').textContent=d.count+' 张';save()}
 const look={'角色':['person','#fce6ed','#cd5479'],'场景':['canvas','#def2eb','#388873'],'画风':['brush','#f0e7ff','#8764c1'],'服装':['shirt','#ffedd7','#b87535'],'动作':['pose','#e2ecff','#577ec3'],'表情':['face','#ffefce','#c88935'],'袜装':['sock','#e6edf9','#6280af'],'面部细节':['eye','#fce6f1','#b85f95']};
 function chooseSelect(values,value,fn){let s=el('select');for(let v of values)s.add(new Option(v,v,false,value===v));s.onchange=()=>fn(s.value);return s}
@@ -465,7 +465,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.6.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.7.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -658,9 +658,9 @@ async function setupGuide(){
 
 let directorUndo=null;
 const example16='右边是千早爱音穿格纹背带裙，挥手，左边是丰川祥子穿深蓝风衣，微笑，雨后街道，正面全身';
-async function directScene(sample=false){
- const before=JSON.stringify(d),source=sample?example16:d.text.trim();
- const plan=source?await call('direct',source):null;
+async function directScene(sample=false,translated=null){
+ const before=JSON.stringify(d),source=translated?.source||(sample?example16:d.text.trim());
+ const plan=translated||(source?await call('direct',source):null);
  if(before!==JSON.stringify(d))return;
  const m=modal(L('智能拆解','Scene planner'),'director');
  const note=t=>m.append(el('p','',t));
@@ -684,17 +684,28 @@ async function directScene(sample=false){
  });
  const shared=['场景','画风',...(!people.length?['动作','表情','服装']:[])].map(k=>plan.choices[k]).filter(Boolean);
  if(shared.length)note(shared.join('  /  '));
- if(plan.text)note(L('保留描述 · ','Remaining · ')+plan.text);
- if(plan.text===source&&!shared.length&&!people.length){note(L('没有匹配到预设，试试下方示例。','No match. Try this example.'));btn(m,L('预览示例','Preview example'),()=>directScene(true));return}
+ let english;
+ if(translated){
+  note(L('英文提示词 · 可直接修改，请核对人物、否定和左右手','Edit English · Check names, negations and hands'));
+  english=el('textarea','writerEnglish');english.value=plan.text;m.append(english);
+ }else if(plan.text)note(L('保留描述 · ','Remaining · ')+plan.text);
+ if(!translated&&plan.text===source&&!shared.length&&!people.length){note(L('没有匹配到预设，试试下方示例。','No match. Try this example.'));btn(m,L('预览示例','Preview example'),()=>directScene(true));return}
  const changed=group||single&&(d.multi||single!==d.choices['角色']);
  if(changed)note(L('将重新设置人物与站位，解除参考图和增强包。未指定的场景与画风会保留。','Replaces people and positions, clears reference and pack. Keeps unspecified scene and style.'));
  if(plan.interaction)note(L('互动优先于个人动作 · ','Overrides individual poses · ')+plan.interaction);
+ let walking;
+ if(translated&&group&&!plan.interaction&&!people.some(r=>r[1])&&/并肩走|并肩散步|一起散步/.test(source)&&!/不|不要|特写|半身|近景/.test(source)){
+  walking=el('input');walking.type='checkbox';walking.checked=true;
+  row(m,L('并肩散步 · 全身优先，关闭分区（可能混淆左右）','Full-body walk · turn off regions (positions may vary)'),walking)
+ }
  const apply=interaction=>{
+  if(english)plan.text=english.value.trim();
   directorUndo=JSON.parse(before);undo=null;
   if(changed){
    d.choices=Object.fromEntries(Object.entries(d.choices).filter(([k])=>['场景','画风'].includes(k)));
    Object.assign(d,{multi:group,splits:[],cast:group?plan.cast:defaults().cast,interaction,reference:'',focus:null,pack:'',trigger:''});
   }
+  if(walking?.checked){d.regional=false;d.interaction='并肩散步'}
   Object.assign(d.choices,plan.choices);d.text=plan.text;
   closeModal();update();toast(L('已应用，可在智能拆解旁撤销','Applied. Undo beside Scene planner.'))
  };
@@ -721,4 +732,46 @@ async function previewModel(m,b){
  section(L('正向提示词','Positive'),res.positive).open=!res.regions.length;
  section(L('负向提示词','Negative'),res.negative);
  m.querySelector('.modelText')?.scrollIntoView({block:'nearest'})
+}
+
+let writerChoice=null;
+async function openWriter(){
+ const panel=modal(L('猫猫助手 · 本地英文提示词','Local English prompts'),'writer');
+ const content=el('div','writerPanel');panel.append(content);
+ const status=await call('writer_status');
+ if(!content.isConnected)return;
+ writerChoice??=status.ready[0]||'0.8';
+ const before=JSON.stringify(d);
+ const src=d.text.trim()||'放学后的雨天，祥子害羞地撑着伞，爱音开心地挽着祥子的手臂，两人并肩走在街上。';
+ content.append(el('b','',d.text.trim()?L('你的描述','Your brief'):L('试试这个例子','Try an example')),el('p','',src));
+ const options=el('div','writerOptions'),hint=el('p'),bar=el('div','bar');
+ content.append(options,hint,bar);
+ function refresh(){
+  options.replaceChildren();bar.replaceChildren();
+  for(const n of ['0.8','2']){
+   const b=btn(options,'Qwen3.5 · '+n+'B',()=>{writerChoice=n;refresh()},writerChoice===n?'selected':'');
+   b.append(el('small','',(n==='2'?L('细节版 · 1.28 GB','Detail · 1.28 GB'):L('轻量推荐 · 533 MB','Light · 533 MB'))+(status.ready.includes(n)?'  ✓':'')))
+  }
+  const n=writerChoice,install=!status.ready.includes(n);
+  hint.textContent=status.busy?L('助手正在工作，请稍后重开','Busy, reopen shortly'):install?
+   L('首次安装从 Hugging Face 和 GitHub 下载模型与 CPU 程序（约 28 MB）。描述保留在本机。','Downloads model and CPU runtime (~28 MB) from Hugging Face and GitHub. Your text stays local.'):
+   L('本机 CPU 运行 · 无需密钥。确认后才会应用，仍可撤销。','Local CPU · No key. Review before applying.');
+  const start=btn(bar,install?L('一键安装','Install'):L('生成英文预览','Preview English'),async()=>{
+   for(const b of content.querySelectorAll('button'))b.disabled=true;
+   hint.textContent=install?L('正在下载并校验…','Downloading…'):L('正在整理英文描述…','Writing…');
+   const tick=install?setInterval(async()=>{const s=await call('writer_status');if(content.isConnected&&s.busy)hint.textContent=L('下载与校验 ','Installing ')+s.progress+'%'},1000):null;
+   try{
+    const result=await call('writer_run',n,src,install);
+    if(!content.isConnected)return;
+    if(result.error){hint.textContent=result.error;return}
+    if(install){status.ready.push(n);refresh();return}
+    if(JSON.stringify(d)!==before){hint.textContent=L('草稿已变更，请重试','Draft changed. Retry.');return}
+    result.source=src;await directScene(false,result)
+   }finally{
+    clearInterval(tick);for(const b of content.querySelectorAll('button'))b.disabled=false
+   }
+  },'primary','wand');start.id='runWriter';start.disabled=status.busy;
+  btn(bar,L('仅用规则拆解','Rules only'),()=>directScene())
+ }
+ refresh()
 }

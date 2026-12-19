@@ -37,6 +37,16 @@ Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE
 
 </details>
 
+## 1.7 · 猫猫助手
+
+输入中文，点 **猫猫助手 → 一键安装 → 生成英文预览**。可改英文，再应用或撤销。空白时可体验双人示例。默认轻量 0.8B，想对比服装细节可选 2B。首次下载约 561 MB 或 1.31 GB，第二个模型共享运行程序。需要能访问 GitHub 与 Hugging Face。安装在 ComfyUI 下的 NekoCanvas-AI 目录，翻译时用 CPU，无需密钥。无需助手时仍可直接智能拆解。
+
+![英文预览](docs/writer.png)
+
+请检查否定、人物位置与动作。并肩走路时可选全身构图，会关闭分区，换取更连贯的画面。近景与肢体接触仍可能不准。[查看 8 组实测](docs/writer-test.md)
+
+[llama.cpp](https://github.com/ggml-org/llama.cpp) · [Qwen3.5 0.8B GGUF](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) · [2B GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)
+
 ## 1.6 · 用一句话安排合绘
 
 在「画面描述」输入下面这句，点 **智能拆解**。先看人物卡片，再点 **应用到画布**。空白时点按钮也可以预览这个例子。
@@ -75,9 +85,9 @@ Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE
 单人模式选好角色后，打开「试衣间」，选择 1–4 套服装。试画共用同一个种子，保留描述、场景、动作和已启用的增强包。请先移除参考图并检查手写服装是否冲突。试画优先使用快速模型，跳过细化，结果自动保存到图库。点「采用搭配」才会把服装和种子写回草稿。相同种子无法保证面部和姿势完全一致。对比组保留到本次退出。
 
 
-## 1.6.0 · 和小猫一起开始
+## 1.7.0 · 和小猫一起开始
 
-在发布页下载 **NekoCanvas-v1.6.0.zip**，完整解压，双击 **NekoCanvas.exe** 或 **Start-NekoCanvas.bat**。以后可以在设置中点「桌面快捷方式」。启动器尚未签名，需要保留同目录程序文件，运行前可对照发布说明中的 SHA-256 校验值。
+在发布页下载 **NekoCanvas-v1.7.0.zip**，完整解压，双击 **NekoCanvas.exe** 或 **Start-NekoCanvas.bat**。以后可以在设置中点「桌面快捷方式」。启动器尚未签名，需要保留同目录程序文件，运行前可对照发布说明中的 SHA-256 校验值。
 
 **从 1.3 或预览版升级**　关闭软件，解压到新目录，保留旧目录和原有模型。将旧目录中已有的 local.json、preferences.json、custom-presets.json、anima-characters.json、favorites.json、covers.json、bindings.json、draft.json 和 pack-library.json 复制到新目录。如果 local.json 未指定 output 路径，还需复制 generated 文件夹。需要时可重新接入原有 ComfyUI。软件无需 GitHub 密码。
 
