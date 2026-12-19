@@ -41,7 +41,7 @@ const defaults=()=>({text:'',choices:{},count:1,multi:false,splits:[],cast:[['',
 mode:db.fine?'精细插画':'快速预览',preset:'Anima 推荐',export:'原尺寸',regional:true,face:false,hand:false,enhance:false,
 seed:'',pack:'',trigger:'',strength:.65,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
 function save(){clearTimeout(saveId);saveId=setTimeout(()=>call('save',d,++serial),180)}
-function update(){d.compiled=false;render();save()}
+function update(){delete d.negativeExtra;d.compiled=false;render();save()}
 function modal(title,kind=''){$('inside').classList.remove('inspecting','fitLarge');dialogName=kind;$('dialogTitle').textContent=title;release($('inside'));if(!$('dialog').open)$('dialog').showModal();return $('inside')}
 function closeModal(){if(downloading&&dialogName==='pack'){call('download_state',true)}$('dialog').close();dialogName=''}
 $('dialog').addEventListener('cancel',()=>{if(downloading)call('download_state',true);dialogName=''});
@@ -51,8 +51,8 @@ function resetForm(){ask('重置创作设置','清空本次描述、预设与参
 function clearChoices(){if(db.bindings[db.catalog['角色'][d.choices['角色']]]?.lora===d.pack){d.pack='';d.trigger=''}d.choices={};update()}
 function example(){undo=null;d.focus=null;d.text='sunlit garden after rain, dappled light through leaves, natural pose, gentle smile';d.multi=false;d.choices={'角色':'邦邦 · 丰川祥子','服装':'格纹背带裙'};d.pack='';d.reference='';update()}
 async function tidy(){if(undo!==null){d.text=undo;undo=null}else{let v=await call('tidy',d.text,d.multi);if(d.text===v)return toast('没有重复行或可展开的标签，原文已保留');undo=d.text;d.text=v}update()}
-$('input').oninput=()=>{d.text=$('input').value;d.compiled=false;undo=null;writing();save()};
-function writing(){$('askWriter').textContent=L('✦ 猫猫助手 · 中文转英文','✦ Local English prompts');$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
+$('input').oninput=()=>{delete d.negativeExtra;d.text=$('input').value;d.compiled=false;undo=null;writing();save()};
+function writing(){$('dreamHint').textContent=L('只用下方描述和当前画质画一张，不套用手动预设。','One image using the brief and quality only.');$('askWriter').textContent=L('英文预览','English preview');$('dream').textContent=L('✦ 一句话画图','✦ Just draw');$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
 function count(step){d.count=Math.min(8,Math.max(1,d.count+step));$('amount').textContent=d.count+' 张';save()}
 const look={'角色':['person','#fce6ed','#cd5479'],'场景':['canvas','#def2eb','#388873'],'画风':['brush','#f0e7ff','#8764c1'],'服装':['shirt','#ffedd7','#b87535'],'动作':['pose','#e2ecff','#577ec3'],'表情':['face','#ffefce','#c88935'],'袜装':['sock','#e6edf9','#6280af'],'面部细节':['eye','#fce6f1','#b85f95']};
 function chooseSelect(values,value,fn){let s=el('select');for(let v of values)s.add(new Option(v,v,false,value===v));s.onchange=()=>fn(s.value);return s}
@@ -435,7 +435,7 @@ function restore(){
  ask('复用画布设置','用这张作品的参数与提示词替换当前草稿？',()=>{
   let v=defaults(),parts=Object.values(r.fragments||{});
   v.text=r.description??(r.prompt||active.text||'').split('\n').filter(x=>!parts.includes(x)).join('\n');
-  v.choices=r.choices||{};for(let key of Object.keys(v.choices))if(!db.catalog[key]?.[v.choices[key]])delete v.choices[key];
+  v.negativeExtra=r.negativeExtra||'';v.choices=r.choices||{};for(let key of Object.keys(v.choices))if(!db.catalog[key]?.[v.choices[key]])delete v.choices[key];
   v.multi=!!r.multi;if(v.multi)v.cast=r.cast.map(row=>row.map(t=>t==='不使用'?'':t));
   for(let k of ['mode','preset','splits','regional','enhance','face','hand','export','strength','trigger','fidelity'])if(s[k]!==undefined)v[k]=s[k];
   v.seed=r.seed??active.seed;v.reference=r.reference||'';v.focus=r.focus||null;v.refMode=s.ref_mode||'角色';v.interaction=r.interaction||'各自动作';
@@ -465,7 +465,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.7.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.8.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -774,4 +774,63 @@ async function openWriter(){
   btn(bar,L('仅用规则拆解','Rules only'),()=>directScene())
  }
  refresh()
+}
+
+let lastDream=null,dreamBusy=false;
+function dreamNote(message){
+ const info=$('dreamInfo');info.hidden=false;info.replaceChildren(el('span','',message));
+ if(lastDream&&!dreamBusy)btn(info,L('继续改','Refine'),refineDream,'quiet').id='refineDream'
+}
+function refineDream(){
+ const m=modal(L('接着上一句改','Refine last brief'),'refine');
+ m.append(el('p','',lastDream.history.join('\n→ ')));
+ const field=el('textarea','writerEnglish');field.id='revisionText';
+ field.placeholder=L('比如：背景换成海边，其他不变','Example: change the setting to the beach');
+ m.append(field,el('p','',L('沿用上次的种子重新画，构图可能变化。换角色请重新描述。','Redraw with the previous seed. Composition may change. Use a new brief to change cast.')));
+ const details=el('details','modelText');
+ details.append(el('summary','',L('查看上次的英文描述','Previous English caption')),el('p','',lastDream.plan.text),el('p','',lastDream.plan.negativeExtra));m.append(details);
+ btn(m,L('修改并画一张','Revise and draw'),()=>{if(field.value.trim()){closeModal();dream(field.value.trim())}},'primary','spark').id='reviseDraw';
+ field.focus()
+}
+async function dream(change=''){
+ if(dreamBusy||editing)return toast(L('请先完成当前操作','Finish the current operation first'));
+ const prior=change?lastDream:null,brief=change||d.text.trim();
+ if(!brief){$('input').focus();return dreamNote(L('先写一句想画的画面，例如「祥子在图书馆挥手，全身照」。','Describe your scene first.'))}
+ const before=d.text;
+ dreamBusy=true;$('dream').disabled=true;
+ let message=L('正在理解人物和画面…','Planning the scene…');
+ dreamNote(message);
+ try{
+  const status=await call('writer_status');
+  if(!status.ready.length){
+   message=L('首次使用需要本地助手。','Install the local assistant first.');
+   return ask(L('安装轻量助手？','Install local assistant?'),L('从 GitHub 和 Hugging Face 下载约 561 MB，完成后自动画一张。','Download about 561 MB from GitHub and Hugging Face, then draw one image.'),async()=>{
+    if(dreamBusy)return;
+    dreamBusy=true;dreamNote(L('正在安装…','Installing…'));
+    try{
+     const result=await call('writer_run','0.8','',true);
+     if(result.error)return dreamNote(result.error)
+    }finally{dreamBusy=false}
+    if(before===d.text)await dream(change);else dreamNote(L('安装完成，请按新描述生成','Ready. Draw your new brief.'))
+   })
+  }
+  const plan=await call('imagine',brief,prior?.plan||null);
+  if(plan.error){message=plan.error;return}
+  if(!change&&before!==d.text){message=L('描述已修改，未提交旧内容。','Brief changed. Nothing queued.');return}
+  const job=defaults();
+  job.mode=prior?.mode||d.mode;
+  const {checks}=await call('setup',prefs.lang);
+  if(!checks[job.mode])job.mode=checks['快速预览']?'快速预览':'精细插画';
+  if(!checks[job.mode]||!checks['文本编码']||!checks['图像解码']){message=L('请先安装生图模型','Install image models first');return setupGuide()}
+  Object.assign(job,{text:plan.text,choices:plan.choices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra});
+  if(job.multi)job.cast=plan.cast;
+  job.seed=prior?.seed||String(crypto.getRandomValues(new Uint32Array(1))[0]);
+  if(!change&&before!==d.text){message=L('内容已变更，请重新生成','Brief changed. Please retry.');return}
+  const result=await call('submit',job);
+  if(result.error){message=result.error;return}
+  lastDream={plan,mode:job.mode,seed:job.seed,history:[...(prior?.history||[]),brief]};
+  message='#'+result.id+' · '+L('已排队','Queued')+' · '+(plan.cast.map(r=>short(r[0])).join('、')||short(plan.choices['角色'])||L('自由创作','Free scene'));
+  go('home');await poll()
+ }catch(e){message=e.message||L('请稍后重试','Please retry')}
+ finally{dreamBusy=false;$('dream').disabled=false;dreamNote(message)}
 }

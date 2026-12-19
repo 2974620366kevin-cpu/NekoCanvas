@@ -185,3 +185,11 @@ dialog:has(.fitGrid){width:min(910px,94vw)}
 .writerOptions{display:flex;gap:12px;margin:16px 0}.writerOptions button{display:grid;flex:1;padding:16px;text-align:left;gap:7px;border-radius:16px;border:1px solid #eadfea;background:#fffafb;color:#54394f}
 .writerOptions .selected{border-color:#cf7299;background:#fff0f5;box-shadow:0 0 0 2px #fbe0eb}
 .writerPanel p{overflow-wrap:anywhere}.writerEnglish{width:100%;min-height:110px;border:1px solid #ead5e0;background:#fffafc;border-radius:13px;padding:12px;box-sizing:border-box}
+
+#dreamBar{display:flex;gap:7px;margin:0 0 8px}
+#dreamBar button{font-weight:600;border-radius:13px;margin:0;padding:9px 6px}
+#dreamBar #askWriter{width:36%;color:#744962;background:#f8edf3}
+#dream{flex:1;background:linear-gradient(115deg,#9d4275,#7153a0);color:white;box-shadow:0 3px 9px #ad66982a}
+#dream:hover{filter:brightness(1.1)}
+#dreamInfo:not([hidden]){display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px;padding:6px 10px;background:#f6effc;color:#644371;border-radius:12px;overflow-wrap:anywhere}
+#dreamInfo span{flex:1}

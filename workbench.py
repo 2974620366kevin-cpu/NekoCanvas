@@ -262,6 +262,21 @@ class Desktop(PackLibrary):
                 continue
         return results
 
+    def imagine(self, brief, prior=None):
+        import local_writer as writer
+        folder=a.INSTALL/'NekoCanvas-AI'
+        size=next((n for n in ('2','0.8') if writer.installed(folder,n)),None)
+        if not size:
+            return dict(missing=True)
+        if not writer.LOCK.acquire(False):
+            return dict(error='助手忙，请稍后再试 / Assistant busy')
+        try:
+            return writer.compose(folder,size,brief,self.direct,CAT,a.CHARACTERS,prior)
+        except Exception as exc:
+            return dict(error=str(exc))
+        finally:
+            writer.LOCK.release()
+
     def writer_status(self):
         import local_writer as writer
         folder=a.INSTALL/'NekoCanvas-AI'
@@ -301,7 +316,7 @@ class Desktop(PackLibrary):
                 repairs=d['face'] or d['hand'], selected_role=fragments.get('角色'),
                 reference=self._ref.get(d.get('reference')) if not cast else None,
                 reference_mode=a.REFERENCE_MODES[d['refMode']], compiled=d.get('compiled', False),
-                trigger=d['trigger'] if d['pack'] else '')
+                extra_negative=d.get('negativeExtra',''),trigger=d['trigger'] if d['pack'] else '')
             return dict(positive=pos, negative=neg, regions=regions or [])
         except Exception as exc:
             return dict(error=str(exc))
@@ -516,7 +531,7 @@ class Desktop(PackLibrary):
                     break
                 job['position']=i+1
                 seed=(int(d['seed'])+i)%2**64
-                recipe=dict(prompt=prompt,fragments=fragments,seed=seed,choices=d['choices'],settings=settings,
+                recipe=dict(negativeExtra=d.get('negativeExtra',''),prompt=prompt,fragments=fragments,seed=seed,choices=d['choices'],settings=settings,
                             multi=bool(cast),cast=d['cast'] if cast else [],interaction=d['interaction'],
                             reference=str(ref or ''),focus=d.get('focus'),compiled=d.get('compiled',False),
                             face_bindings={p[0]:b for p,b in zip(cast,faces)},description=d['text'])
@@ -524,7 +539,7 @@ class Desktop(PackLibrary):
                     selected_role=fragments.get('角色'),preset=d['preset'],regional=d['regional'],splits=settings['splits'],enhance=d['enhance'],repairs=repairs,
                     reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
                     fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
-                    trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
+                    extra_negative=d.get('negativeExtra',''),trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
                     on_original=lambda p:recipe.update(original=p.name))
                 recipe['image_stamp']=result.stat().st_mtime_ns
                 studio.write_json(studio.recipe_path(result),recipe)
@@ -548,7 +563,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.7.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.8.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:
