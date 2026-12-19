@@ -184,7 +184,8 @@ class Desktop(PackLibrary):
         except (ValueError,OSError):
             custom={}
         merge_cards(custom)
-        return dict(profiles={name:traits for name,_,_,traits in a.CHARACTERS},samples=list(SAMPLES),cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
+        return dict(aliases={name:[series,*aliases] for name,series,aliases,_ in a.CHARACTERS},
+                    profiles={name:traits for name,_,_,traits in a.CHARACTERS},samples=list(SAMPLES),cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
                     bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
                     fast=(a.INSTALL/'models'/'diffusion_models'/a.FAST_MODEL).is_file(),
                     fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
@@ -476,13 +477,14 @@ class Desktop(PackLibrary):
                             reference=str(ref or ''),focus=d.get('focus'),compiled=d.get('compiled',False),
                             face_bindings={p[0]:b for p,b in zip(cast,faces)},description=d['text'])
                 result=a.generate(prompt,report,d['mode'],seed=seed,cast=cast,interaction=d['interaction'],
-                    preset=d['preset'],regional=d['regional'],splits=settings['splits'],enhance=d['enhance'],repairs=repairs,
+                    selected_role=fragments.get('角色'),preset=d['preset'],regional=d['regional'],splits=settings['splits'],enhance=d['enhance'],repairs=repairs,
                     reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
                     fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
                     trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
                     on_original=lambda p:recipe.update(original=p.name))
                 recipe['image_stamp']=result.stat().st_mtime_ns
                 studio.write_json(studio.recipe_path(result),recipe)
+                job['image']=result.name
                 self._output=dict(id=job['id'],index=i,name=result.name)
             job.update(message='已停止' if job.get('stop') else '已保存',step=100)
         except Exception as exc:
@@ -502,7 +504,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.5 Preview',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v1.5.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked():

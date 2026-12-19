@@ -6,13 +6,13 @@
 
 Pick a character, dress them up and choose where their story begins.
 
-**[🐾 Download stable · v1.4.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.4.0/NekoCanvas-v1.4.0.zip)**　 · 　[🌱 Download source](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[简体中文](README.md)
+**[🐾 Download stable](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/latest)**　 · 　[🌱 Download source](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[简体中文](README.md)
 
 Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 </div>
 
-![Your Anime Illustration Playground · v1.4](docs/studio.png)
+![Your Anime Illustration Playground · v1.5](docs/studio.png)
 
 | 🎀 Cast | 🎨 Compose | 💌 Revisit |
 | :--- | :--- | :--- |
@@ -37,7 +37,7 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 
 </details>
 
-## 1.5 preview · Arrange your cast
+## 1.5 · Arrange your cast
 
 ![Portrait library](docs/portraits.png)
 
@@ -45,7 +45,7 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 |---|---|
 | ![Outfit library](docs/outfit15.png) | ![Pose library](docs/motion15.png) |
 
-The preview includes 15 character portraits, 55 outfits and 30 pose samples generated locally with Anima Turbo. They illustrate the presets and may differ from your renders. In the character picker, star a favorite and choose **Starred → Fill portraits** to queue up to eight missing portraits. The confirmation lists the jobs. Renders use your GPU and go to your local gallery. You can also choose an individual cover or switch to the original pose sketch.
+The library includes 46 character portraits, 55 outfits and 30 pose samples generated locally with Anima Turbo. They illustrate the presets and may differ from your renders. In the character picker, star a favorite and choose **Starred → Fill portraits** to queue up to eight missing portraits. The confirmation lists the jobs. Renders use your GPU and go to your local gallery. You can also choose an individual cover or switch to the original pose sketch.
 
 | Position editor | Two-character run |
 |---|---|
@@ -54,9 +54,16 @@ The preview includes 15 character portraits, 55 outfits and 30 pose samples gene
 In Group mode open **Layout**, drag portraits to swap people, then move dividers to adjust guidance. Arrow buttons swap adjacent slots. Each person keeps their pose, expression and outfit. Apply guidance to save the layout to the draft. Regional conditioning works horizontally and does not guarantee exact positions. Changing the number of characters resets the widths.
 
 <!-- APP_GUIDE -->
-## 1.4.0 · Meet your studio cat
+### Fitting room
 
-Download **NekoCanvas-v1.4.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+![Three outfits with the same seed](docs/fitting.png)
+
+Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
+
+
+## 1.5.0 · Meet your studio cat
+
+Download **NekoCanvas-v1.5.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

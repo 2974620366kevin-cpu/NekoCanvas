@@ -194,7 +194,7 @@ def character_tag(name, series):
     return rf"{name} \({qualifier}\)" if qualifier else name
 
 
-def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED):
+def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED, selected_role=None):
     matched_characters = {}
     descriptions = []
     profiles = {}
@@ -205,6 +205,12 @@ def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED
             profiles[character][1].extend(aliases)
         else:
             profiles[character] = (series, aliases, features)
+    if selected_role:
+        if selected_role not in profiles:
+            raise ValueError("角色资料已变化，请重新选择角色")
+        series,aliases,features=profiles[selected_role]
+        profiles={selected_role:(series,aliases,features)}
+        matched_characters[selected_role]=(selected_role,series,features)
     alias_index = {}
     for character, (series, aliases, features) in profiles.items():
         for name in (character, *aliases):
@@ -446,7 +452,7 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
 def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
              preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
              regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
-             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None, splits=None):
+             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None, splits=None, selected_role=None):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
     if not (INSTALL / "models" / "diffusion_models" / model).is_file():
@@ -462,7 +468,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     elif compiled:
         positive = prompt
     else:
-        positive = prepare_prompt(prompt, mode, report, active_reference, preset)
+        positive = prepare_prompt(prompt, mode, report, active_reference, preset, selected_role)
     if trigger:
         positive = trigger + ", " + positive
     negative = negative_prompt(mode, active_reference, preset)
@@ -650,7 +656,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v1.5 Preview 经典版")
+    root.title("NekoCanvas · v1.5.0 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)

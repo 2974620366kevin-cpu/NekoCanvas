@@ -57,7 +57,7 @@ class CompositionTests(unittest.TestCase):
         self.assertTrue(review['people'][1].startswith('60–100%'))
 
     def test_catalog_assets(self):
-        for category,total in [('角色',15),('服装',55),('动作',30)]:
+        for category,total in [('角色',46),('服装',55),('动作',30)]:
             self.assertEqual(sum(key.startswith(category+'/') for key in w.SAMPLES),total)
         for key,name in w.SAMPLES.items():
             category,card=key.split('/',1)
@@ -69,3 +69,21 @@ class CompositionTests(unittest.TestCase):
                 im.verify()
         with self.assertRaises(KeyError):
             w.Desktop().sample('../local.json')
+
+
+class CastingTests(unittest.TestCase):
+    def test_explicit_role_limits_alias_expansion(self):
+        prompt=w.a.prepare_prompt('togawa sakiko, amiya, garden',w.a.FAST,
+                                  lambda _:None,selected_role='togawa sakiko')
+        self.assertIn('bang dream!',prompt)
+        self.assertNotIn('arknights',prompt)
+        self.assertIn('amber eyes',prompt)
+
+    def test_unknown_role_does_not_silently_change(self):
+        with self.assertRaises(ValueError):
+            w.a.prepare_prompt('portrait',w.a.FAST,lambda _:None,selected_role='missing')
+
+    def test_manual_mentions_still_work(self):
+        prompt=w.a.prepare_prompt('togawa sakiko, chihaya anon',w.a.FAST,lambda _:None)
+        self.assertIn('Togawa Sakiko has',prompt)
+        self.assertIn('Chihaya Anon has',prompt)

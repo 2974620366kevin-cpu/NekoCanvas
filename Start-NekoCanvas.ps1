@@ -27,7 +27,7 @@ if (!(Test-NekoInstall $settings.comfy) -or $args -contains '--setup') {
         $root = $choice.folder
         $install = Join-Path $root 'ComfyUI'
         $log = Join-Path $root 'installation.log'
-        Write-Host "NekoCanvas 1.5 Preview | $root"
+        Write-Host "NekoCanvas 1.5.0 | $root"
         Write-Host (Get-NekoText '正在准备独立环境，请保持窗口打开。中断后可选择原目录重试。' 'Preparing the runtime. Keep this window open. Retry using the same destination if interrupted.')
         $runtime = Initialize-NekoPython $root
         $options = @()

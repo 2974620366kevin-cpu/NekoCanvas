@@ -126,3 +126,113 @@ async function fillPortraits(){
   }catch(e){toast(String(e));if(start.isConnected)closeModal()}
  },'primary','spark')
 }
+
+function searchKey(text){return text.normalize('NFKC').toLowerCase().replace(/[\s_·!！-]+/g,'')}
+const fittingSessions=new Map();
+function fittingRoom(){
+ const role=d.choices['角色'];
+ if(!role||d.multi)return;
+ const m=modal(L('试衣间','Fitting room')+' · '+short(role),'fitting');
+ const label=name=>prefs.lang==='en'&&db.cards['服装'][name]?db.cards['服装'][name].split('|')[0]:short(name);
+ let session=fittingSessions.get(role);
+ if(!session){
+  session={chosen:new Set(d.choices['服装']?[d.choices['服装']]:[]),rows:[],busy:false};
+  fittingSessions.set(role,session)
+ }
+ const header=el('div','bar'),out=el('div','fitResults'),grid=el('div','fitGrid'),search=el('input');
+ search.type='search';search.placeholder=L('找一套衣服…','Search the wardrobe…');
+ const hint=el('small','fitHint',L('选 1–4 套 · 沿用当前描述与动作 · 同一种子试画并存入图库。手写服装可能与选择冲突。','Choose 1–4 looks. Keep the prompt and pose, use one seed and save to Gallery. Check for conflicting outfit text.'));
+ m.append(header,hint,out,search,grid);
+ const reset=btn(header,L('清空选择','Clear picks'),()=>{session.chosen.clear();draw()},'quiet');
+ const count=el('b');header.append(count,el('div','grow'));
+ let expanded=false;
+ const enlarge=btn(header,L('放大对比','Enlarge'),()=>{
+  expanded=!expanded;m.classList.toggle('fitLarge',expanded);
+  grid.hidden=search.hidden=expanded;
+  enlarge.textContent=expanded?L('返回衣橱','Wardrobe'):L('放大对比','Enlarge')
+ },'pill');
+ const run=btn(header,'',generateLooks,'primary');
+ const names=Object.keys(db.catalog['服装']);
+ for(const old of session.chosen)if(!names.includes(old))session.chosen.delete(old);
+ function countPicks(){
+  count.textContent=session.chosen.size+' / 4';
+  run.disabled=session.busy||!session.chosen.size;
+  run.textContent=session.busy?L('正在提交…','Submitting…'):L('开始试画','Render looks');
+  reset.disabled=session.busy
+ }
+ function draw(){
+  release(grid);countPicks();
+  const q=search.value.trim().toLowerCase();
+  for(const name of names){
+   const code='服装/'+name;
+   if(![name,db.cards['服装'][name],db.catalog['服装'][name]].join(' ').toLowerCase().includes(q))continue;
+   const tile=btn(grid,'',()=>{
+    if(session.busy)return;
+    if(session.chosen.has(name))session.chosen.delete(name);
+    else if(session.chosen.size<4)session.chosen.add(name);
+    else return toast(L('最多选择四套','Choose up to four'));
+    tile.classList.toggle('picked',session.chosen.has(name));countPicks()
+   },'fitTile'+(session.chosen.has(name)?' picked':''));
+   if(db.samples.includes(code))sampleImage(tile,code);
+   else if(db.cards['服装'][name])tile.append(sketch('服装',db.cards['服装'][name]));
+   else tile.append(el('div','fitBlank','✿'));
+   tile.append(el('span','',label(name)));tile.title=db.catalog['服装'][name]
+  }
+ }
+ function results(){
+  release(out);
+  enlarge.hidden=!session.rows.some(item=>item.file)&&!expanded;
+  session.rows.forEach(item=>{
+   const box=el('div','fitResult'),note=el('small');out.append(box);
+   box.append(el('b','',label(item.name)),note);
+   if(item.file&&files.some(x=>x[1]===item.file)){
+    const art=btn(box,'',async()=>{closeModal();go('home');await selectArt(item.file)},'fitView');
+    thumb(art,item.file,520);
+    btn(box,L('采用搭配','Use outfit'),()=>{
+     if(!db.catalog['服装'][item.name])return toast(L('服装预设已变化','Preset changed'));
+     d.choices['服装']=item.name;d.seed=item.seed;closeModal();update()
+    },'pill')
+   }
+   note.textContent=item.message||'…'
+  })
+ }
+ async function generateLooks(){
+  if(session.busy||!session.chosen.size)return;
+  if(!db.fast&&!db.fine)return setupGuide();
+  const base=JSON.parse(JSON.stringify(d));
+  if(base.reference)return toast(L('试衣前请先移除参考图，避免服装互相影响。','Remove the reference before trying outfits.'));
+  if(base.seed&&!/^\d+$/.test(base.seed))return toast(L('请检查种子。','Check the seed.'));
+  const seed=base.seed||String(crypto.getRandomValues(new Uint32Array(1))[0]);
+  const names=[...session.chosen];
+  session.rows=names.map(name=>({name,seed}));session.busy=true;countPicks();results();
+  try{
+   for(const item of session.rows){
+    const draft={...base,seed,count:1,enhance:false,face:false,hand:false,compiled:false,export:'原尺寸',
+     mode:db.fast?'快速预览':'精细插画',choices:{...base.choices,'服装':item.name}};
+    const response=await call('submit',draft);
+    item.id=response.id;item.message=response.error||L('排队中','Queued')
+   }
+  }finally{session.busy=false;countPicks();results()}
+ }
+ out.refresh=results;
+ search.oninput=draw;draw();syncFitting(session);results()
+}
+function refreshFitting(){
+ for(const [name,session] of fittingSessions){
+  if(syncFitting(session)&&name===d.choices['角色']&&dialogName==='fitting')document.querySelector('.fitResults')?.refresh()
+ }
+}
+ function syncFitting(session){
+  let dirty=false;
+  for(const item of session.rows){
+   if(!item.id)continue;
+   const job=[jobs.current,...(jobs.recent||[]),...(jobs.pending||[])].find(j=>j?.id===item.id);
+   const file=job?.image||item.file;
+   const exists=file&&files.some(x=>x[1]===file);
+   const message=exists?'#'+item.seed:file?L('图库中未找到','Unavailable'):job?.message||L('已取消或过期','Cancelled or expired');
+   if(item.file!==file||item.message!==message){
+    item.file=file;item.message=message;dirty=true
+   }
+  }
+  return dirty
+ };

@@ -42,7 +42,7 @@ mode:db.fine?'精细插画':'快速预览',preset:'Anima 推荐',export:'原尺�
 seed:'',pack:'',trigger:'',strength:.65,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
 function save(){clearTimeout(saveId);saveId=setTimeout(()=>call('save',d,++serial),180)}
 function update(){d.compiled=false;render();save()}
-function modal(title,kind=''){$('inside').classList.remove('inspecting');dialogName=kind;$('dialogTitle').textContent=title;release($('inside'));if(!$('dialog').open)$('dialog').showModal();return $('inside')}
+function modal(title,kind=''){$('inside').classList.remove('inspecting','fitLarge');dialogName=kind;$('dialogTitle').textContent=title;release($('inside'));if(!$('dialog').open)$('dialog').showModal();return $('inside')}
 function closeModal(){if(downloading&&dialogName==='pack'){call('download_state',true)}$('dialog').close();dialogName=''}
 $('dialog').addEventListener('cancel',()=>{if(downloading)call('download_state',true);dialogName=''});
 $('dialog').onclick=e=>{if(e.target===$('dialog')){let r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal()}};
@@ -63,6 +63,10 @@ function render(){
  let modes=$('mode');modes.replaceChildren();
  ['单人创作','多人合绘'].forEach((v,i)=>btn(modes,v,()=>{d.multi=!!i;update()},!!i===d.multi?'on':'',i?'people':'person'));
  let cast=$('cast');cast.replaceChildren();
+ if(!d.multi&&d.choices['角色']){
+  const tryOn=btn(cast,L('试衣间 · 对比搭配','Fitting room'),fittingRoom,'fittingEntry','shirt');
+  tryOn.append(el('small','',short(d.choices['角色'])))
+ }
  if(d.multi){
   let head=el('div','bar caption');cast.append(head);head.append(el('b','','人物站位'),el('div','grow'));
   if(d.cast.length<4)btn(head,'添加人物',()=>{d.splits=[];d.cast.push(['','','','']);update()},'','plus');
@@ -103,7 +107,7 @@ async function refreshCards(){
 }
 function picker(key,i=-1,k=0){
  if(key==='角色'&&d.multi&&i===-1){i=d.cast.findIndex(r=>!r[0]);if(i<0)i=0}
- let m=modal('选择'+key),input=el('input');input.type='search';input.placeholder='搜索中文、作品或英文关键词';m.append(input);
+ let m=modal('选择'+key),input=el('input');input.type='search';input.placeholder=key==='角色'?L('角色名、别名、作品或英文标签','Name, alias, series or tag'):'搜索中文、作品或英文关键词';m.append(input);
  let tools=el('div','bar pickerTools');m.append(tools);
  const cards=key==='角色'?{}:db.cards[key];
  let values=db.catalog[key],keys=Object.keys(values),active=i>=0?d.cast[i][k]:d.choices[key];
@@ -266,7 +270,8 @@ function picker(key,i=-1,k=0){
    if(series!=='全部作品'&&!v.startsWith(series+' · '))continue;
    if(onlyArt&&!db.samples.includes(key+'/'+v)&&!(showLocal&&coverFor(v)))continue;
    const recipe=cards?.[v],label=recipe?.split('|')[0];
-   if(!(v+' '+(label||'')+' '+values[v]).toLowerCase().includes(q))continue;
+   const indexed=[v,label,values[v],...(key==='角色'?(db.aliases[values[v]]||[]):[])].join(' ');
+   if(!searchKey(indexed).includes(searchKey(q)))continue;
    let parent=result;if(personalCard){parent=el('div','ownCard');result.append(parent)}
    let wrap=parent;
    if(cards){wrap=el('div','cardWrap');parent.append(wrap)}
@@ -460,7 +465,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.5 Preview'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.5.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -540,7 +545,7 @@ async function poll(){
   if(j){$('progress').style.setProperty('--pct',j.step+'%');$('progress').lastElementChild.textContent=(j.count>1?(j.position||1)+'/'+j.count+' · ':'')+j.message}
   if(jobs.output&&jobs.output.name!==latest){latest=jobs.output.name;await selectArt(latest);revision=-1}
   let done=jobs.recent[0];if(done&&lastJob!==done.id){lastJob=done.id;toast(done.error?done.message:'任务 #'+done.id+' '+done.message)}
-  if(dialogName==='queue')drawQueue()
+  if(dialogName==='queue')drawQueue();refreshFitting()
  }finally{polling=false}
 }
 document.addEventListener('keydown',e=>{

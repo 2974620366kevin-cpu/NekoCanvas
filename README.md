@@ -6,13 +6,13 @@
 
 选好喜欢的角色，换一身衣服，再为他们挑一个故事发生的地方。
 
-**[🐾 下载稳定版 · v1.4.0](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/download/v1.4.0/NekoCanvas-v1.4.0.zip)**　 · 　[🌱 下载源码](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[English](README.en.md)
+**[🐾 下载稳定版](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/latest)**　 · 　[🌱 下载源码](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[English](README.en.md)
 
 Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE)
 
 </div>
 
-![你的二次元插画创作乐园 · v1.4](docs/tour.png)
+![你的二次元插画创作乐园 · v1.5](docs/tour.png)
 
 | 🎀 选好主角 | 🎨 安排画面 | 💌 收藏灵感 |
 | :--- | :--- | :--- |
@@ -37,7 +37,7 @@ Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE
 
 </details>
 
-## 1.5 预览 · 角色与构图
+## 1.5 · 角色与构图
 
 ![角色头像库](docs/portraits.png)
 
@@ -45,7 +45,7 @@ Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE
 |---|---|
 | ![服装实图](docs/outfit15.png) | ![动作实图](docs/motion15.png) |
 
-预览版内置 15 张角色头像、55 套服装和 30 个动作的 Anima Turbo 本地生成样图，实际出图会有差异。点头像上的星星，再用「常用 → 补齐头像」，可以为缺少实图的角色排队生成头像。每批最多 8 张，确认后使用本机显卡，结果保存到图库。也可在卡片详情里单独生成样图、指定封面或对照示意图。
+本版内置 46 张角色头像、55 套服装和 30 个动作的 Anima Turbo 本地生成样图，实际出图会有差异。点头像上的星星，再用「常用 → 补齐头像」，可以为缺少实图的角色排队生成头像。每批最多 8 张，确认后使用本机显卡，结果保存到图库。也可在卡片详情里单独生成样图、指定封面或对照示意图。
 
 | 站位编辑 | 双人生成实测 |
 |---|---|
@@ -54,9 +54,16 @@ Windows 本地绘画　 · 　无需生图 API Key　 · 　[MIT 开源](LICENSE
 在多人合绘里点击「调整构图」，拖动头像或点击箭头交换人物，动作、服装和表情随人移动。拖动分隔线调整宽度，点「应用分区引导」后写入草稿，高清细化也会沿用。分区只引导左右位置，无法保证人物精确落点。增减人数后恢复均分。
 
 <!-- APP_GUIDE -->
-## 1.4.0 · 和小猫一起开始
+### 角色试衣间
 
-在发布页下载 **NekoCanvas-v1.4.0.zip**，完整解压，双击 **NekoCanvas.exe** 或 **Start-NekoCanvas.bat**。以后可以在设置中点「桌面快捷方式」。启动器尚未签名，需要保留同目录程序文件，运行前可对照发布说明中的 SHA-256 校验值。
+![同一角色三套搭配](docs/fitting.png)
+
+单人模式选好角色后，打开「试衣间」，选择 1–4 套服装。试画共用同一个种子，保留描述、场景、动作和已启用的增强包。请先移除参考图并检查手写服装是否冲突。试画优先使用快速模型，跳过细化，结果自动保存到图库。点「采用搭配」才会把服装和种子写回草稿。相同种子无法保证面部和姿势完全一致。对比组保留到本次退出。
+
+
+## 1.5.0 · 和小猫一起开始
+
+在发布页下载 **NekoCanvas-v1.5.0.zip**，完整解压，双击 **NekoCanvas.exe** 或 **Start-NekoCanvas.bat**。以后可以在设置中点「桌面快捷方式」。启动器尚未签名，需要保留同目录程序文件，运行前可对照发布说明中的 SHA-256 校验值。
 
 **从 1.3 或预览版升级**　关闭软件，解压到新目录，保留旧目录和原有模型。将旧目录中已有的 local.json、preferences.json、custom-presets.json、anima-characters.json、favorites.json、covers.json、bindings.json、draft.json 和 pack-library.json 复制到新目录。如果 local.json 未指定 output 路径，还需复制 generated 文件夹。需要时可重新接入原有 ComfyUI。软件无需 GitHub 密码。
 

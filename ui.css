@@ -145,3 +145,26 @@ dialog:has(.castStage) .bar{flex-wrap:wrap}
 .batchRoles{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
 .pickerTools .pill.on{background:#ffebed;color:#bb3861}
 .pickerTools [hidden]{display:none}
+
+.fittingEntry{width:100%;gap:8px;justify-content:flex-start;background:linear-gradient(115deg,#ffebeb,#eee9ff);color:#95425f;padding:11px 14px;border-radius:14px;margin-top:12px}
+.fittingEntry small{margin-left:auto}
+dialog:has(.fitGrid){width:min(910px,94vw)}
+.fitHint{display:block;margin:10px 0 14px}
+.fitGrid,.fitResults{display:grid;gap:10px;grid-template-columns:repeat(6,minmax(0,1fr));max-height:43vh;overflow:auto;padding:3px}
+.fitResults{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-bottom:12px;max-height:35vh}
+.fitResults:empty{display:none}
+.fitTile,.fitResult{display:flex;flex-direction:column;gap:6px;align-items:center;padding:6px;border:1px solid #eadde5;border-radius:15px;position:relative;min-width:0;background:#fffaf8}
+.fitTile img,.fitBlank,.fitTile .sketch{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:11px}
+.fitBlank{display:grid;place-items:center;font-size:28px;color:#c45888}
+.fitTile span,.fitResult b{font-size:12px;overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap}
+.fitTile.picked{box-shadow:inset 0 0 0 2px #e05d86;background:#fff0f6}
+.fitTile.picked:after{content:'✓';position:absolute;top:10px;right:10px;background:#cb487b;color:white;border-radius:50%;padding:4px 7px}
+.fitView{padding:0;width:100%;background:none}
+.fitView img{height:18vh;width:100%;object-fit:contain;border-radius:8px}
+.fitResult small{font-size:11px;overflow-wrap:anywhere}
+
+.fitLarge .fitResults{max-height:60vh}
+.fitLarge .fitView img{height:42vh}
+.fitLarge .fitGrid,.fitLarge input[type=search],.fitLarge .fitHint{display:none}
+.fitResults .fitResult .fitView{overflow:hidden}
+.fitResults .fitView:hover img{filter:brightness(1.06)}
