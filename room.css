@@ -83,3 +83,11 @@ body:not(.chatting) #rail{background:#fff9fc}
 .response.working::before{content:'';display:inline-block;width:11px;height:11px;margin-right:8px;border:2px solid #eed2e6;border-top-color:#bc4d83;border-radius:50%;vertical-align:-2px;animation:turnPaw .9s linear infinite}
 @keyframes turnPaw{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.response.working::before{animation:none}}
+
+.duetFix{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 4px;color:#75496a;font-size:13px}
+.duetFix button{background:#fff3fa;border:1px solid #efd6e3;border-radius:13px;font-weight:600}
+.duetFix button:hover{background:#f8d9e6}
+.duetPanel select{max-width:75%;border:1px solid #ebd9e6;border-radius:12px;padding:9px;background:#fffafd}
+.duetPanel .bar{margin-top:15px;gap:12px}
+.duetPanel .bar button{flex:1}
+@media(max-width:1100px){#enterTip{display:none}}

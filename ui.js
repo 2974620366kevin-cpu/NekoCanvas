@@ -468,7 +468,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.1.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.2.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -838,7 +838,7 @@ async function dream(change=''){
 }
 
 function visionLabel(){
- const mode=prefs.vision||'auto';
+ const mode=prefs.vision||'off';
  $('visionMode').textContent=L('看图检查 · ','Review · ')+({auto:L('自动','Auto'),off:L('关','Off'),check:L('仅提示','Report'),repair:L('可补画一次','One retry')})[mode]
 }
 async function visionPanel(){
@@ -889,7 +889,7 @@ function visionReport(job){
 async function buildDrawing(plan,status,prior,quality){
   const job=defaults();
   job.preset='我的原有预设';
-  job.vision=status.vision?(prefs.vision||'check'):'off';
+  job.vision=status.vision?(prefs.vision||'off'):'off';
   job.mode=prior?.mode||quality;
   const {checks}=await call('setup',prefs.lang);
   if(!checks[job.mode])job.mode=checks['快速预览']?'快速预览':'精细插画';
@@ -897,5 +897,9 @@ async function buildDrawing(plan,status,prior,quality){
   Object.assign(job,{text:plan.text,choices:plan.choices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra});
   if(job.multi)job.cast=plan.cast;
   job.seed=prior?.seed||String(crypto.getRandomValues(new Uint32Array(1))[0]);
+  if(plan.duet&&plan.feedback&&prior?.seed){
+   job.seed=String(crypto.getRandomValues(new Uint32Array(1))[0]);
+   if(job.seed===String(prior.seed))job.seed=String(Number(job.seed)+1)
+  }
   return job
 }

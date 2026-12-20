@@ -14,6 +14,10 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 ![NekoCanvas 2.0](docs/studio20.png)
 
+### 2.2 · Everyday duets
+
+In chat, choose **Duet** and select two characters for a walk holding hands, a high five, or a bouquet handoff. These use dedicated everyday scenes. For missed contact, use the correction below the image. It changes the action description and seed while keeping the original. You can also swap the giver. The feedback comes from you. Automatic image review is off by default.
+
 ### 2.1 · Chat quality
 
 Chat uses the full positive and negative preset. It starts in Fine (32 steps) when installed, otherwise Quick (10 steps). The prompt button shows the stored input for new renders. Known actions and names use the preset library, while the local model translates remaining details. For a duo, specify a side to change one person. Generated details may vary.
@@ -51,7 +55,7 @@ Use **Cards / List** in the picker. Drawings are offline illustrations. A heart 
 
 ## 1.9 · Local image review
 
-**Review** beside Just draw offers optional CPU vision with Qwen3.5-2B and its [F16 projector](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF). Download about 668 MB with 2B already installed, otherwise about 2 GB. Images stay local. Auto mode reports only when installed. Disable or allow one extra render for suspected cropping. Full-body requests get an extra check. Look in image details for results. Reports are estimates, not identity or anatomy verification. Both renders remain in the gallery.
+**Review** beside Just draw offers optional CPU vision with Qwen3.5-2B and its [F16 projector](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF). Download about 668 MB with 2B already installed, otherwise about 2 GB. Images stay local. Off by default. Explicit settings are preserved. Disable or allow one extra render for suspected cropping. Full-body requests get an extra check. Look in image details for results. Reports are estimates, not identity or anatomy verification. Both renders remain in the gallery.
 
 ## 1.8 · Just draw
 
@@ -95,9 +99,9 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 2.1.0 · Meet your studio cat
+## 2.2.0 · Meet your studio cat
 
-Download **NekoCanvas-v2.1.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+Download **NekoCanvas-v2.2.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 
