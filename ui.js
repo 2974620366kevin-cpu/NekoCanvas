@@ -1,6 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const paths={
+chat:'M5 4h14q2 0 2 2v10q0 2-2 2H10l-5 4v-4q-2 0-2-2V6q0-2 2-2M8 9h8M8 13h5',
+send:'M4 12 20 4l-5 16-4-6-7-2zM11 14l9-10',
 canvas:'M3 5q0-2 2-2h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2zM3 15l5-5 6 6 3-3 4 4M15 8a1.5 1.5 0 1 0 .1 0',
 photos:'M6 4q0-2 2-2h12q2 0 2 2v12q0 2-2 2H8q-2 0-2-2zM2 7v13q0 2 2 2h13M6 14l5-5 5 5 3-3 3 3',
 heart:'M12 21C-6 9 6-2 12 7C18-2 30 9 12 21Z',
@@ -466,7 +468,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v1.9.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.0.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -553,11 +555,11 @@ async function poll(){
    if(done.image===current)meta=await call('info',current)
   }
   toast(done.error?done.message:'任务 #'+done.id+' '+done.message)}
-  if(dialogName==='queue')drawQueue();refreshFitting()
+  syncRoom();if(dialogName==='queue')drawQueue();refreshFitting()
  }finally{polling=false}
 }
 document.addEventListener('keydown',e=>{
- if($('dialog').open)return;
+ if($('dialog').open||document.body.classList.contains('chatting'))return;
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();generate();return}
  if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
  if(e.key==='Escape'){if(before)endComparison();else if(document.body.classList.contains('wide'))wide();else go('home')}
@@ -569,7 +571,7 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('pywebviewready',async()=>{
  api=window.pywebview.api;db=await api.init();d=Object.assign(defaults(),db.draft);favs=await api.favorites();
- render();await poll();setInterval(poll,520);window.ready=true;startTour()
+ render();await poll();setInterval(poll,520);startTour();await initRoom();window.ready=true
 });
 
 let downloading=false,searchRun=0;
@@ -824,15 +826,7 @@ async function dream(change=''){
   const plan=await call('imagine',brief,prior?.plan||null);
   if(plan.error){message=plan.error;return}
   if(!change&&before!==d.text){message=L('描述已修改，未提交旧内容。','Brief changed. Nothing queued.');return}
-  const job=defaults();
-  job.vision=status.vision?(prefs.vision||'check'):'off';
-  job.mode=prior?.mode||d.mode;
-  const {checks}=await call('setup',prefs.lang);
-  if(!checks[job.mode])job.mode=checks['快速预览']?'快速预览':'精细插画';
-  if(!checks[job.mode]||!checks['文本编码']||!checks['图像解码']){message=L('请先安装生图模型','Install image models first');return setupGuide()}
-  Object.assign(job,{text:plan.text,choices:plan.choices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra});
-  if(job.multi)job.cast=plan.cast;
-  job.seed=prior?.seed||String(crypto.getRandomValues(new Uint32Array(1))[0]);
+  const job=await buildDrawing(plan,status,prior,d.mode);
   if(!change&&before!==d.text){message=L('内容已变更，请重新生成','Brief changed. Please retry.');return}
   const result=await call('submit',job);
   if(result.error){message=result.error;return}
@@ -890,4 +884,17 @@ function visionReport(job){
  for(const [name,label] of [[job.first,L('看原图','First')],[job.image,L('看结果','Result')]]){
   if(name&&files.some(f=>f[1]===name))btn(m,label,()=>{closeModal();go('home');selectArt(name)},'pill')
  }
+}
+
+async function buildDrawing(plan,status,prior,quality){
+  const job=defaults();
+  job.vision=status.vision?(prefs.vision||'check'):'off';
+  job.mode=prior?.mode||quality;
+  const {checks}=await call('setup',prefs.lang);
+  if(!checks[job.mode])job.mode=checks['快速预览']?'快速预览':'精细插画';
+  if(!checks[job.mode]||!checks['文本编码']||!checks['图像解码']){setupGuide();throw Error(L('请先安装生图模型','Install image models first'))}
+  Object.assign(job,{text:plan.text,choices:plan.choices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra});
+  if(job.multi)job.cast=plan.cast;
+  job.seed=prior?.seed||String(crypto.getRandomValues(new Uint32Array(1))[0]);
+  return job
 }

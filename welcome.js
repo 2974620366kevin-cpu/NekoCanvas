@@ -241,7 +241,7 @@ function language(m,again){
   prefs.lang=code;await remember();render();setLanguage();again()
  },prefs.lang===code?'pill on':'pill')
 }
-function setLanguage(){document.documentElement.lang=prefs.lang;localize(document.body)}
+function setLanguage(){document.documentElement.lang=prefs.lang;localize(document.body);if(window.ready)roomLanguage()}
 const remember=()=>call('preferences',prefs.lang,prefs.auto,prefs.seen);
 function startTour(){
  Object.assign(prefs,db.prefs);
@@ -251,7 +251,7 @@ function startTour(){
   if(r.type==='characterData')localize(r.target);else for(const n of r.addedNodes)localize(n)
  }}).observe(document.body,{childList:true,subtree:true,characterData:true});
  $('dialog').addEventListener('close',()=>{if(!prefs.seen){prefs.seen=true;remember()}});
- if(!prefs.seen)tour();
+ if(!prefs.seen){prefs.seen=true;remember()}
  else if(prefs.auto)call('check_version').then(r=>{if(r.tag)toast(L('发现新版本，请打开设置 · ','Update in Settings · ')+r.tag)})
 }
 async function tour(){

@@ -21,3 +21,5 @@ custom-presets.json*.tmp
 preferences.json*
 updates/
 NekoCanvas.exe
+conversations.json
+conversations.tmp

@@ -191,6 +191,19 @@ class Desktop(PackLibrary):
                     fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
                     interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
 
+    def chat_history(self):
+        with self._lock:
+            return studio.read_json(PREFS.with_name('conversations.json'), [])
+
+    def save_chats(self, chats, serial):
+        if not isinstance(chats,list) or len(chats)>60:
+            raise ValueError('Invalid conversation list')
+        with self._lock:
+            if serial>getattr(self,'_chat_serial',0):
+                studio.write_json(PREFS.with_name('conversations.json'),chats)
+                self._chat_serial=serial
+        return True
+
     def save(self,data,serial):
         with self._lock:
             if serial>self._save_id:
@@ -205,7 +218,7 @@ class Desktop(PackLibrary):
         return False
 
     def sample(self,slot):
-        relative=SAMPLES[slot]
+        relative={'idea0':'idea0.webp','idea1':'idea1.webp','idea2':'idea2.webp'}.get(slot) or SAMPLES[slot]
         path=ROOT/'samples'/relative
         return 'data:image/webp;base64,'+b64encode(path.read_bytes()).decode()
 
@@ -502,6 +515,9 @@ class Desktop(PackLibrary):
                     self._pending.remove(item)
                     if action=='top':
                         self._pending.appendleft(item)
+                    elif action=='stop':
+                        item[0].update(message='已取消',error=True)
+                        self._recent.appendleft(item[0])
                     break
 
     def submit(self,d):
@@ -610,13 +626,13 @@ class Desktop(PackLibrary):
 def launch(test=None):
     ui=Desktop()
     html=(ROOT/'ui.html').read_text('utf8')
-    for filename in ('ui.css','ui.js','welcome.js','cards.js','studio15.js'):
+    for filename in ('ui.css','ui.js','welcome.js','cards.js','studio15.js','room.js','room.css','room.html'):
         html=html.replace('{{'+filename+'}}',(ROOT/filename).read_text('utf8'))
     import ctypes
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v1.9.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v2.0.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:

@@ -4,7 +4,7 @@
 
 ### Your Anime Illustration Playground
 
-Pick a character, dress them up and choose where their story begins.
+Type a scene, draw it locally, then ask for changes in the same chat.
 
 **[🐾 Download stable](https://github.com/2974620366kevin-cpu/NekoCanvas/releases/latest)**　 · 　[🌱 Download source](https://github.com/2974620366kevin-cpu/NekoCanvas/archive/refs/heads/main.zip)　 · 　[简体中文](README.md)
 
@@ -12,7 +12,15 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 </div>
 
-![Your Anime Illustration Playground · v1.5](docs/studio.png)
+![NekoCanvas 2.0](docs/studio20.png)
+
+### 2.0 · Chat studio
+
+Type a brief or pick an example. Press Enter to draw or Shift + Enter for a new line. Ask for a change in the same thread. Revisions reuse the previous seed and redraw the scene, so details may change. **Another version** uses a new seed. Compare adjacent results or bring a picture into **Advanced** for manual controls.
+
+The optional assistant downloads on first use with confirmation. Conversation text and settings are stored locally in conversations.json. Delete a chat to remove its record. Gallery files are managed separately.
+
+![Chat revision](docs/chat20.png)
 
 | 🎀 Cast | 🎨 Compose | 💌 Revisit |
 | :--- | :--- | :--- |
@@ -83,9 +91,9 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 1.9.0 · Meet your studio cat
+## 2.0.0 · Meet your studio cat
 
-Download **NekoCanvas-v1.9.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+Download **NekoCanvas-v2.0.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

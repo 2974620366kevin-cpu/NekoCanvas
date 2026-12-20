@@ -1,0 +1,26 @@
+<div id="room">
+ <div class="roomRail">
+  <button id="fresh" onclick="newRoom()"><i data-i="plus"></i><span>新对话</span></button>
+  <button id="roomAlbum" onclick="expert('album')"><i data-i="photos"></i><span>我的图库</span></button>
+  <button id="roomStars" onclick="expert('stars')"><i data-i="heart"></i><span>我的收藏</span></button>
+  <div class="railTitle" id="pastLabel">最近对话</div>
+  <div id="threads"></div>
+  <div class="sideTip"><svg viewBox="0 0 64 64"><use href="#cat"/></svg><b id="tipTitle"></b><div id="tipBody"></div></div>
+  <button onclick="settings()" id="roomSettings"><i data-i="gear"></i><span>设置与帮助</span></button>
+ </div>
+ <div class="roomBody">
+  <div id="letters"></div>
+  <div id="composeArea">
+   <div id="contextLine" hidden></div>
+   <div class="bubblebox">
+    <textarea rows="2" id="wish" maxlength="600"></textarea>
+    <div class="bar">
+     <button onclick="chatQuality()" id="renderMode"></button>
+     <button onclick="visionPanel()" id="checkArt"></button>
+     <div class="grow"></div><small id="enterTip"></small>
+     <button id="paintNow" onclick="sendWish()"><span>画一张</span><i data-i="send"></i></button>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>

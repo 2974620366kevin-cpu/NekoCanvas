@@ -4,7 +4,7 @@ from pathlib import Path
 from threading import Lock
 import requests
 
-VERSION = (1, 9, 0)
+VERSION = (2, 0, 0)
 PREVIEW = False
 REPO = '2974620366kevin-cpu/NekoCanvas'
 BASE = 'https://github.com/' + REPO + '/releases'
@@ -63,7 +63,7 @@ def stage(archive, root, install, output):
     from pathlib import PureWindowsPath
     import os
     reserved = getattr(os.path,"isreserved",lambda name: PureWindowsPath(name).is_reserved())
-    personal = {'preferences.json','custom-presets.json','anima-characters.json',
+    personal = {'conversations.json','preferences.json','custom-presets.json','anima-characters.json',
                 'draft.json','bindings.json','favorites.json','covers.json','pack-library.json'}
     target = root.parent / archive.stem
     if target.exists():
