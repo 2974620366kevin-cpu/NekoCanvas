@@ -275,14 +275,7 @@ class Desktop(PackLibrary):
                 continue
         return results
 
-    def duet_plan(self, brief, prior=None):
-        import duets
-        return duets.plan(brief,prior,a.CHARACTERS,CAT)
-
     def imagine(self, brief, prior=None):
-        duet=self.duet_plan(brief,prior)
-        if duet:
-            return duet
         import local_writer as writer
         folder=a.INSTALL/'NekoCanvas-AI'
         size=next((n for n in ('2','0.8') if writer.installed(folder,n)),None)
@@ -640,7 +633,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v2.2.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v2.3.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:
