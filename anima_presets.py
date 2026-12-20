@@ -496,7 +496,7 @@ ACTIONS = {
     "互动 · 递出礼物": "offering a small ribbon-wrapped gift with both hands, held just below chest level",
     "互动 · 轻轻鞠躬": "bowing slightly from the waist, hands relaxed in front, feet planted close together",
     "日常 · 别好发夹": "lifting one hand to adjust a hair clip, other arm resting at the side",
-    "日常 · 翻开书页": "holding an open book with one hand, gently turning a page with the other",
+    "日常 · 翻开书页": "reading a book, open book, holding book, looking down. Both hands hold the spread book up at chest height, eyes focused on the open pages.",
     "日常 · 端起茶杯": "holding a teacup by its handle with one hand, the other hand supporting the saucer",
     "日常 · 提着花束": "carrying a small bouquet at waist level, stems angled to one side",
     "日常 · 撑伞散步": "walking while holding an open umbrella above one shoulder, free hand relaxed",

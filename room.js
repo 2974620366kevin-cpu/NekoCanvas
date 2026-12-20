@@ -48,6 +48,7 @@ function roomLanguage(){
 async function initRoom(){
  threads=(await call('chat_history')).filter(t=>t.turns?.length);
  for(const t of threads)for(const r of t.turns)if(!r.image&&!r.error)r.error=L('上次任务中断，请重新发送','Interrupted. Send again.');
+ roomQuality=db.fine?'精细插画':'快速预览';
  roomStarted=true;newRoom();roomLanguage()
 }
 function newRoom(){
@@ -87,6 +88,7 @@ function populateStart(area){
 }
 function chatQuality(){
  const m=modal(L('选择画质','Image quality'));
+ m.append(el('p','',L('对话默认使用完整正负预设。精细插画使用 32 步，较慢。快速预览使用 10 步，适合先试构图。','Chat uses the full preset. Fine uses 32 steps. Quick uses 10 for a faster sketch.')));
  for(const name of ['快速预览','精细插画']){
   const b=btn(m,L(name,name==='快速预览'?'Quick':'Fine'),()=>{roomQuality=name;closeModal();composeRoom()},roomQuality===name?'primary':'pill');
   b.disabled=name==='精细插画'&&!db.fine
@@ -124,6 +126,7 @@ function showRoom(scroll=true){
    }
    const buttons=el('div','roomActions');content.append(buttons);
    btn(buttons,L('收藏','Favorite'),async()=>{await favorite(r.image);showRoom(false)},favs.includes(r.image)?'liked':'','heart');
+   btn(buttons,L('提示词','Prompts'),()=>roomPrompt(r),'','info');
    const preceding=roomActive.turns.slice(0,roomActive.turns.indexOf(r)).findLast(x=>liveImage(x.image));
    if(preceding)btn(buttons,L('前后对比','Compare'),()=>compareTurns(preceding,r),'','compare');
    btn(buttons,L('再画一张','Another version'),()=>sendWish(false,r),'','reset').disabled=!!roomActive.busy;
@@ -205,3 +208,16 @@ async function sendWish(install=false,again=null){
 $('wish').addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();sendWish()}
 });
+
+async function roomPrompt(turn){
+ const data=await call('info',turn.image);
+ const recipe=data.recipe||{};
+ const m=modal(L('这张图的提示词','Image prompts'));
+ m.append(el('b','',[turn.mode,recipe.settings?.preset].filter(Boolean).join(' · ')));
+ const sections=recipe.positive?[[L('正向','Positive'),recipe.positive],[L('负向','Negative'),recipe.negative]]:
+  [[L('旧作品仅保留原始描述','Original description only'),recipe.prompt||turn.plan.text]];
+ for(const [label,content] of sections){
+  m.append(el('p','',label));
+  const field=el('textarea','writerEnglish');field.readOnly=true;field.value=content||'';m.append(field)
+ }
+}

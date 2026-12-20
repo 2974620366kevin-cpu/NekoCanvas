@@ -468,7 +468,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.0.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.1.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -888,6 +888,7 @@ function visionReport(job){
 
 async function buildDrawing(plan,status,prior,quality){
   const job=defaults();
+  job.preset='我的原有预设';
   job.vision=status.vision?(prefs.vision||'check'):'off';
   job.mode=prior?.mode||quality;
   const {checks}=await call('setup',prefs.lang);

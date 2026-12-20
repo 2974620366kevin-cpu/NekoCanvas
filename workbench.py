@@ -581,6 +581,7 @@ class Desktop(PackLibrary):
                     reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
                     fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
                     extra_negative=d.get('negativeExtra',''),trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
+                    on_prompt=lambda pos,neg:recipe.update(positive=pos,negative=neg),
                     on_original=lambda p:recipe.update(original=p.name))
                 recipe['image_stamp']=result.stat().st_mtime_ns
                 studio.write_json(studio.recipe_path(result),recipe)
@@ -632,7 +633,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v2.0.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v2.1.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:
