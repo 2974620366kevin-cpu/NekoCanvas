@@ -22,29 +22,27 @@ def main(kind,name,destination):
         style.map(key+'.TButton',background=[('active','#bc526b')],foreground=[('active','white')])
     def finish(data):
         studio.write_json(destination,data)
-    if kind=='packs':
-        import shutil
-        from tempfile import TemporaryDirectory
-        from tkinter import messagebox,filedialog
-        selected=filedialog.askopenfilename(title="导入本地 Anima 增强包",filetypes=[("增强包","*.safetensors")])
-        if selected:
-            try:
-                source=Path(selected)
-                if source.name==a.REFERENCE_ADAPTER:
-                    raise ValueError("这是一份参考图适配器。")
-                catalog.check_weights(source)
-                LORAS.mkdir(parents=True,exist_ok=True)
-                target=LORAS/source.name
-                if target.exists() and not target.samefile(source):
-                    raise ValueError("目标中已有同名文件，未覆盖。")
-                if not target.exists():
-                    with TemporaryDirectory(dir=LORAS) as temp:
-                        part=Path(temp)/"import.part"
-                        shutil.copyfile(source,part)
-                        part.rename(target)
-                finish(dict(pack=target.name))
-            except Exception as error:
-                messagebox.showerror("无法导入",str(error))
+    if kind in ('packs', 'packs_folder'):
+        from tkinter import messagebox, filedialog
+        if kind == 'packs_folder':
+            folder = filedialog.askdirectory(title="选择包含 Anima LoRA 的文件夹")
+            if not folder:
+                return
+            root_dir = Path(folder)
+            candidates = sorted(set([*root_dir.glob("*.safetensors"), *root_dir.glob("*/*.safetensors")]))
+        else:
+            selected = filedialog.askopenfilenames(title="导入本地 Anima 增强包（可多选）",
+                                                   filetypes=[("增强包", "*.safetensors")])
+            if not selected:
+                return
+            candidates = [Path(s) for s in selected]
+        result = catalog.import_local(LORAS, candidates)
+        imported, skipped = result['packs'], result['skipped']
+        if not imported:
+            msg = "\n".join(f"{item['name']}: {item['reason']}" for item in skipped[:6]) or "未找到可导入的 Anima LoRA。"
+            messagebox.showerror("无法导入", msg)
+            return
+        finish(dict(pack=imported[0], packs=imported, skipped=skipped))
         return
     elif kind=='crop':
         retouch.editor(root,Path(name),None,lambda box:finish(dict(focus=box)),focus=True)

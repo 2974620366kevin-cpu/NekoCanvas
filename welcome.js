@@ -195,7 +195,37 @@ Anima 推荐|Anima default
 没有可读取的提示词|Prompt unavailable
 未找到|Missing
 新增|Add
-选择|Choose`.split('\n')){const [zh,en]=line.split('|');labels.set(zh,en)}
+选择|Choose
+增强包库 · 国内直连|Add-on library (CN Direct)
+国内直连（推荐）|CN Direct (Recommended)
+魔搭 ModelScope|ModelScope
+HF 镜像|HF Mirror
+Civitai 国际源|Civitai (Global)
+在线搜索（国内直连）|Search online (CN)
+导入文件（可多选）|Import files
+导入文件|Import file
+导入文件夹|Import folder
+打开目录|Open folder
+本机已装|Installed
+精选|Featured
+全部类别|All types
+质感增强|Detail boost
+全部画风|All styles
+轻画风 · @画师|Light · @artist
+经典画风|Classic
+全部|All
+仅收藏|Favorites
+细化作品|Refined
+局部修改|Local edits
+复制提示词|Copy prompt
+复制种子|Copy seed
+查哈希补词|Lookup hash
+叠加|Stack
+叠加选用|Stack & use
+下载并叠加|Download & stack
+增强包 / LoRA（最多叠加 3 层）|Add-ons / LoRA (up to 3)
+RescaleCFG 线条优化（精细模式）|RescaleCFG line polish (Fine)
+画风 / 增强|Style / LoRA`.split('\n')){const [zh,en]=line.split('|');labels.set(zh,en)}
 const sourceText=new WeakMap();
 function english(s){
  if(s.endsWith('  未找到'))return english(s.slice(0,-5))+' · Missing';

@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("2.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.6.0.0")]
 [assembly: System.Reflection.AssemblyProduct("NekoCanvas")]
 [assembly: System.Reflection.AssemblyTitle("NekoCanvas")]
 static class NekoCanvas {

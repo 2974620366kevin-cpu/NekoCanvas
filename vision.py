@@ -7,6 +7,7 @@ import local_writer as writer
 from installer import fetch
 
 URL = 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf?download=true'
+MIRROR_URL = 'https://hf-mirror.com/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf?download=true'
 SIZE = 668227264
 SHA = '7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7'
 CLI = 'llama-mtmd-cli.exe'
@@ -30,7 +31,14 @@ def install(folder):
         z.extract(CLI,folder)
     def progress(value):
         writer.progress = int(value*100)
-    fetch(URL,folder/'vision.gguf',SIZE,SHA,progress)
+    last_error = None
+    for candidate in (MIRROR_URL, URL):
+        try:
+            fetch(candidate, folder/'vision.gguf', SIZE, SHA, progress)
+            return
+        except Exception as exc:
+            last_error = exc
+    raise last_error
 
 
 def parse(output):
@@ -59,6 +67,40 @@ def observe(folder, path, question=QUESTION):
     return parse(raw) if question==QUESTION else raw.split(' ',1)[0]
 
 
+SCENE_CHECKS = (
+    (r'library', '图书馆', r'library|bookshel|books?|reading'),
+    (r'beach|seaside|seashore', '海边', r'beach|sea|coast|ocean|shore|water'),
+    (r'classroom', '教室', r'class|school|desk'),
+    (r'cafe|coffee shop', '咖啡馆', r'cafe|coffee|table|window|shop'),
+    (r'street|lane', '街道', r'street|road|lane|city|town|alley|sidewalk|outdoor'),
+    (r'shrine|torii', '神社', r'shrine|torii|temple|gate|forest'),
+    (r'park|garden|courtyard', '公园/庭院', r'park|garden|courtyard|tree|flower|grass|outdoor'),
+    (r'rooftop', '天台', r'roof|sky|city|fence'),
+    (r'forest|woodland', '森林', r'forest|wood|tree|nature'),
+    (r'train|station|subway', '车站', r'train|station|subway|platform|rail'),
+    (r'aquarium', '水族馆', r'aquarium|water|fish|blue|tunnel'),
+    (r'snow|snowy', '雪景', r'snow|winter|lane|street|white'),
+    (r'music room', '音乐教室', r'music|piano|room|classroom'),
+    (r'bookstore|bookshop', '书店', r'book|shop|store|library|shel'),
+)
+ACTION_CHECKS = (
+    (r'waving', '请核对挥手动作', r'wav|greet|rais'),
+    (r'playing.*piano', '请核对弹钢琴动作', r'piano|play|key|sit|seat'),
+    (r'playing.*guitar', '请核对弹吉他动作', r'guitar|play|strum|hold'),
+    (r'reading.*book|open book', '请核对看书动作', r'read|book|hold|look|page'),
+    (r'umbrella', '请核对撑伞动作', r'umbrella|hold|walk|stand'),
+    (r'peace sign', '请核对剪刀手', r'peace|sign|v|finger|hand|pose'),
+    (r'high[- ]?five', '请核对击掌动作', r'high|five|palm|hand|rais|clap|touch'),
+    (r'holding hands', '请核对牵手动作', r'hold|hand|walk|stand|clasp'),
+    (r'running', '请核对奔跑动作', r'run|jog|stride'),
+    (r'sitting|seated', '请核对坐姿', r'sit|seat|chair|bench|table|desk'),
+    (r'singing|microphone', '请核对唱歌动作', r'sing|mic|hold'),
+)
+OUTFIT_COLORS = ('blue', 'red', 'white', 'black', 'pink', 'green', 'purple', 'yellow', 'gray')
+OUTFIT_ITEMS = r'(?:dress|skirt|coat|uniform|kimono|sweater|hoodie|maid)'
+COUNT_Q = "Count ONLY the main anime characters (people) clearly drawn in this picture. Ignore background silhouettes. Output only a single digit (0-9)."
+
+
 def assess(fields, d):
     count = len(d['cast']) if d['multi'] else int(bool(d['choices'].get('角色')))
     full = bool(re.search(r'\bfull[- ]body\b|feet in frame',d['text'],re.I)
@@ -68,16 +110,20 @@ def assess(fields, d):
         problems.append('人数可能不符')
     if full and fields['feet']=='no':
         problems.append('脚部可能被裁切')
-    scenes = [('library','图书馆',r'library|bookshel|books?'),
-              ('beach|seaside|seashore','海边',r'beach|sea|coast|ocean|shore'),
-              ('classroom','教室',r'class|school')]
-    for word, name, expected in scenes:
-        if re.search(r'\b(?:'+word+r')\b',d['text'],re.I) and not re.search(expected,fields['setting']):
+    bp=d.get('blueprint') or {}
+    lower_text = ' '.join(filter(None, (d['text'],bp.get('setting'),bp.get('interaction_text')))).lower()
+    for word, name, expected in SCENE_CHECKS:
+        if re.search(r'\b(?:'+word+r')\b', lower_text) and not re.search(expected, fields['setting']):
             problems.append('请核对场景 · '+name)
-    if 'waving' in d['text'].lower() and not re.search('wav|greet|rais',fields['action']):
-        problems.append('请核对挥手动作')
-    if 'blue dress' in d['text'].lower() and 'blue' not in fields['outfit']:
-        problems.append('请核对蓝色裙装')
+            break
+    for word, label, expected in ACTION_CHECKS:
+        if re.search(word, lower_text) and not re.search(expected, fields['action']):
+            problems.append(label)
+            break
+    for color in OUTFIT_COLORS:
+        if re.search(r'\b'+color+r'\s+'+OUTFIT_ITEMS+r'\b', lower_text) and color not in fields['outfit']:
+            problems.append('请核对蓝色裙装' if color=='blue' and 'blue dress' in lower_text else '请核对服装颜色')
+            break
     return dict(fields,problems=problems,expected=count,full=full)
 
 
@@ -85,9 +131,46 @@ def correction(report):
     if report.get('confirmed') and report['full'] and report['feet']=='no' and report['people']>0:
         return ('wide shot, full body, eye level, balanced composition, space around the subjects. ',
                 'close-up, portrait crop')
+    if report.get('count_confirmed') and report.get('expected', 0) > 0 and report['people'] != report['expected']:
+        if report['expected'] == 1:
+            return ('solo, single character focus, ',
+                    '2girls, 2boys, multiple people, extra people, crowd, bystanders')
+        return (f"wide shot clearly showing exactly {report['expected']} distinct people side by side, ",
+                'solo, single person, extra people, cropped person')
     return None
 
 BOTTOM = "Look only at the bottom of this picture. Which part of the main people is visible there? Output only one of these labels: SHOES (feet or shoes visible), CROPPED (the picture cuts through their torso or legs and no feet are visible), UNKNOWN (cannot tell)."
+LEFT_RIGHT_Q = (
+    "Look at the two main people from left to right. Return exactly two short lines:\n"
+    "Left: hair color, outfit color and type, pose, held item\n"
+    "Right: hair color, outfit color and type, pose, held item"
+)
+PROP_Q = (
+    "List only physical objects held by the people or placed right next to them "
+    "(e.g. umbrella, book, cup, flowers, guitar, piano, scarf, phone). "
+    "Output comma-separated nouns or none."
+)
+
+
+def parse_left_right(raw):
+    """Parse blind left/right observation lines safely."""
+    out = {}
+    for line in (raw or '').splitlines():
+        key, sep, val = line.partition(':')
+        k = key.strip().lower()
+        if sep and k in ('left', 'right'):
+            out[k + '_obs'] = val.strip().lower()[:140]
+    return out
+
+
+def observe_raw(folder, path, question, max_tokens=90):
+    """Run llama-mtmd-cli and return the full decoded answer text."""
+    cmd = [folder/CLI, '-m', folder/'2.gguf', '--mmproj', folder/'vision.gguf', '--image', path,
+           '-p', question, '--temp', '0', '--no-warmup', '-t', '6', '-n', str(max_tokens), '-c', '2048',
+           '--image-max-tokens', '256', '--jinja', '--chat-template', TEMPLATE]
+    response = subprocess.run(cmd, capture_output=True, timeout=100, stdin=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW, check=True)
+    return response.stdout.decode('utf8').strip()
 
 
 def inspect(folder, path, data):
@@ -105,6 +188,31 @@ def inspect(folder, path, data):
             result = assess(result,data)
             if result['feet']=='unclear':
                 result['problems'].append('全身构图待确认')
+        if result['expected'] > 0 and result['people'] != result['expected']:
+            second = observe(folder, path, COUNT_Q).strip()
+            if re.fullmatch(r'[0-9]', second) and int(second) != result['expected']:
+                result['count_confirmed'] = True
+        bp = data.get('blueprint')
+        if bp:
+            import qwen_bridge
+            if len(bp.get('subjects') or ()) == 2 and result['people'] == 2:
+                try:
+                    raw_lr = observe_raw(folder, path, LEFT_RIGHT_Q, max_tokens=100)
+                    result.update(parse_left_right(raw_lr))
+                except Exception:
+                    pass
+            if (bp.get('checklist') or {}).get('props'):
+                try:
+                    raw_props = observe_raw(folder, path, PROP_Q, max_tokens=60)
+                    result['observed_props'] = raw_props.strip().lower()[:140]
+                except Exception:
+                    pass
+            audit = qwen_bridge.audit_observation(bp, result)
+            result['audit'] = audit
+            result['problems'] = list(dict.fromkeys([*result['problems'], *audit['problems']]))
+            patch = qwen_bridge.build_repair_patch(bp, audit)
+            if patch:
+                result['repair_patch'] = patch
         return result
     finally:
         writer.LOCK.release()

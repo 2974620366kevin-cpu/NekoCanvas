@@ -15,7 +15,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from quality import refine, regional_guidance
+from quality import refine, regional_guidance, structural_anchor
 import studio
 import retouch
 
@@ -70,6 +70,128 @@ CHARACTER_QUALIFIERS = {
     ("denji", "chainsaw man"): "chainsaw man",
     ("rupa", "girls band cry"): "girls band cry",
 }
+MALE_CHARACTERS = frozenset({
+    "jiyan", "oreki houtarou", "fukube satoshi", "oouji mochizou",
+    "gilbert bougainvillea", "nanase haruka", "tachibana makoto",
+    "ishida shouya", "mlynar", "silverash", "logos", "gojou wakana",
+    "kirigaya kazuto", "ikari shinji", "gojou satoru", "itadori yuuji",
+    "fushiguro megumi", "denji", "hoshino aquamarine", "kamado tanjirou",
+    "tomioka giyuu", "shirogane miyuki", "loid forger",
+})
+ASPECT_SIZES = {
+    "square": ((1152, 1152), (960, 960)),
+    "landscape": ((1440, 960), (1152, 768)),
+    "wide": ((1536, 864), (1280, 720)),
+    "portrait": ((960, 1440), (768, 1152)),
+    "tall": ((864, 1536), (720, 1280)),
+}
+STYLE_CONFLICT_RE = re.compile(
+    r"\b(?:cel shading|monochrome|manga|watercolor|retro anime|gouache|storybook|"
+    r"sketch|oil painting|pixel art|flat color|linework|painterly|cinematic anime)\b",
+    re.I,
+)
+
+
+def _is_male(name, features=""):
+    return name in MALE_CHARACTERS or bool(re.search(r"\b(?:tall |young )?(?:man|boy)\b", features, re.I))
+
+
+def _count_tags(characters):
+    """Return Danbooru subject-count tags matching character genders."""
+    if not characters:
+        return []
+    boys = sum(1 for row in characters if _is_male(row[0], row[2] if len(row) > 2 else ""))
+    girls = len(characters) - boys
+    tags = []
+    if girls:
+        tags.append(f"{girls}girl" if girls == 1 else f"{girls}girls")
+    if boys:
+        tags.append(f"{boys}boy" if boys == 1 else f"{boys}boys")
+    return tags
+
+
+def _has_explicit_style(text):
+    lower = text.lower()
+    if STYLE_CONFLICT_RE.search(lower) or _has_artist_tag(text):
+        return True
+    return any(val.lower() in lower for val in STYLES.values())
+
+
+ARTIST_TAG_RE = re.compile(r"(?:^|[\s,(])(@[a-z0-9_]+(?:\([a-z0-9_]+\))?)", re.I)
+_LORA_META_CACHE = {}
+
+
+def _has_artist_tag(text):
+    return bool(ARTIST_TAG_RE.search(text or ""))
+
+
+def _style_lora_active(loras):
+    for item in loras or ():
+        kind = str(item.get("kind") or item.get("category") or "").lower()
+        name = str(item.get("name") or "").lower()
+        if kind in ("style", "画风"):
+            return True
+        if any(tok in name for tok in ("style", "aniart", "watercolor", "hiroki", "meion", "zzz", "tcg", "lokr")):
+            return True
+    return False
+
+
+def _lora_needs_clip(name):
+    path = INSTALL / "models" / "loras" / name
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return False
+    key = (str(path), stamp)
+    if key in _LORA_META_CACHE:
+        return _LORA_META_CACHE[key]
+    try:
+        import catalog
+        needs = bool(catalog.inspect_lora(path).get("needs_clip"))
+    except Exception:
+        needs = False
+    if len(_LORA_META_CACHE) > 64:
+        _LORA_META_CACHE.clear()
+    _LORA_META_CACHE[key] = needs
+    return needs
+
+
+def _normalize_loras(loras, lora="", strength=0.65, trigger=""):
+    items = []
+    for raw in loras or ():
+        if not isinstance(raw, dict) or not raw.get("name"):
+            continue
+        items.append({
+            "name": str(raw["name"]),
+            "strength": float(raw.get("strength", 0.65)),
+            "trigger": str(raw.get("trigger") or "").strip(),
+            "kind": str(raw.get("kind") or raw.get("category") or ""),
+        })
+    if not items and lora:
+        items.append({"name": str(lora), "strength": float(strength), "trigger": str(trigger or "").strip(), "kind": ""})
+    # Deduplicate keeping order, cap at 3 stacked LoRAs; apply detail/style first, character last.
+    dedup, seen = [], set()
+    for it in items:
+        if it["name"] not in seen:
+            seen.add(it["name"])
+            dedup.append(it)
+    order = {"增强": 0, "detail": 0, "画风": 1, "style": 1, "": 2, "角色": 3, "character": 3}
+    dedup.sort(key=lambda it: order.get(it["kind"].lower(), 2))
+    return dedup[:3]
+
+
+def _merge_unique_terms(*groups):
+    seen = set()
+    merged = []
+    for group in groups:
+        if not group:
+            continue
+        for item in re.split(r",\s*", group):
+            cleaned = item.strip()
+            if cleaned and cleaned.lower() not in seen:
+                seen.add(cleaned.lower())
+                merged.append(cleaned)
+    return ", ".join(merged)
 
 CHARACTERS = (
     ("togawa sakiko", "bang dream!", ("丰川祥子", "豐川祥子", "sakiko togawa"),
@@ -194,7 +316,7 @@ def character_tag(name, series):
     return rf"{name} \({qualifier}\)" if qualifier else name
 
 
-def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED, selected_role=None):
+def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED, selected_role=None, style_active=False):
     matched_characters = {}
     descriptions = []
     profiles = {}
@@ -257,20 +379,33 @@ def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED
                 descriptions.append(description)
                 prompt = prompt.replace(term, phrasing)
         prompt = ", ".join(filter(None, (*english_lines, translate_caption(prompt, report))))
-    if mode == FINE and reference_mode not in ("cs", "style") and preset == CUSTOM:
-        descriptions.append(
-            "painterly anime illustration, softly blended shadows, subtle reflected colors, "
-            "fine fabric textures, soft edges in the background, atmospheric depth"
+    active_style = style_active or _has_artist_tag(prompt)
+    if mode == FINE and reference_mode not in ("cs", "style") and preset == CUSTOM and not active_style:
+        if not _has_explicit_style(prompt):
+            descriptions.append(
+                "painterly anime illustration, softly blended shadows, subtle reflected colors, "
+                "fine fabric textures, soft edges in the background, atmospheric depth"
+            )
+    if active_style and preset == CUSTOM:
+        quality = "masterpiece, best quality, highres, absurdres"
+    else:
+        quality = POSITIVE_DEFAULT if preset == CUSTOM else (
+            "masterpiece, best quality" if mode == FINE and not reference_mode else "masterpiece, best quality, score_7"
         )
-    quality = POSITIVE_DEFAULT if preset == CUSTOM else (
-        "masterpiece, best quality" if mode == FINE and not reference_mode else "masterpiece, best quality, score_7"
-    )
     tags = [quality, "safe"]
+    has_count_in_prompt = bool(re.search(r"\b[1-9](?:girl|boy)s?\b", prompt, re.I))
     if len(characters) == 1 and not re.search(
             r"\b(?:couple|group|duo|crowd|people|friends|together|[2-9](?:girls|boys))\b", prompt, re.I):
+        if not has_count_in_prompt:
+            tags.extend(_count_tags(characters))
         tags.append("solo")
     if "full body" in prompt.lower() or any("full body" in term for term in descriptions):
         tags.extend(["full body", "feet in frame"])
+    if (re.search(r"\b(?:close[- ]?up|upper body|portrait|head and shoulders)\b", prompt, re.I)
+            and not re.search(r"\b(?:back to viewer|from behind|back view)\b", prompt, re.I)):
+        if not re.search(r"\b(?:closed eyes|eyes closed)\b", prompt, re.I):
+            descriptions.append("expressive detailed eyes")
+        descriptions.append("delicate facial features, fine hair strands, soft bokeh background, subject focus")
     if characters and reference_mode not in ("cs", "char"):
         characters = [(name, translate_caption(series, report).strip(".。").lower(),
                        translate_caption(features, report).strip(".。")) for name, series, features in characters]
@@ -280,7 +415,16 @@ def prepare_prompt(prompt, mode, report, reference_mode=None, preset=RECOMMENDED
             tags.append(characters[0][2])
     tags.append("anime illustration")
     tags.extend(dict.fromkeys(descriptions))
-    caption = prompt.strip(" ,，.。")
+    caption_lines = []
+    for line in prompt.splitlines():
+        item = line.strip(" ,，.。")
+        if not item:
+            continue
+        if selected_role and len(characters) == 1 and item.casefold() == characters[0][0].casefold():
+            continue
+        caption_lines.append(item)
+    caption = ", ".join(dict.fromkeys(caption_lines))
+    caption = re.sub(r"\.{2,}", ".", caption).strip(" ,，.。")
     if len(characters) > 1 and reference_mode not in ("cs", "char"):
         profiles = [f"{name.title()} has {features}." for name, _, features in characters]
         caption = " ".join([*profiles, caption]).strip()
@@ -376,18 +520,60 @@ PAIR_ACTIONS = {
 }
 
 
-def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None):
+# A contact or shared prop belongs to the whole frame, not to either crop.
+# (visual tags, joint action, competing visual cues)
+DUET_FOCUS = {
+    "双人 · 击掌": ("high five, facing each other, raised hands, palm-to-palm",
+        "They high-five each other. Each raises one arm. Their open palms touch flat together at the center between their faces, fingers pointing up",
+        "waving at viewer, separated hands, clapping alone, praying, hands on head"),
+    "双人 · 共撑一把伞": ("sharing umbrella, single umbrella, standing close",
+        "They share one open umbrella. One wide canopy covers both heads. The person on the left holds its single handle between them",
+        "multiple umbrellas, separate umbrellas, duplicate handles"),
+    "一起看书": ("reading together, open book, looking down, leaning together",
+        "They lean shoulder to shoulder over one open book centered between them. Both look down at the same page",
+        "separate books in hands, looking at viewer"),
+    "双人 · 牵手散步": ("holding hands, walking together, side by side",
+        "They walk side by side with their inner hands clasped together between them", "separated hands"),
+    "双人 · 递花": ("giving flowers, facing each other, bouquet",
+        "The person on the left hands a single bouquet to the person on the right. Both hold the same stems during the handover", "multiple bouquets"),
+    "双人 · 送礼物": ("giving present, facing each other, gift box",
+        "The person on the left passes one wrapped box to the person on the right. Their hands support opposite ends of the same box", "multiple gift boxes"),
+}
+
+
+def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None, subject_details=None, style_active=False):
     profiles = {name: (series, features) for name, series, _, features in CHARACTERS}
     for profile in load_character_library().values():
         profiles[profile["english"]] = (profile["series"], profile["features"])
     count = len(cast)
-    tags = [POSITIVE_DEFAULT if preset == CUSTOM else
-            ("masterpiece, best quality" if mode == FINE else "masterpiece, best quality, score_7"), "safe"]
-    descriptions = [f"Exactly {count} distinct people in one continuous wide scene, all faces visible."]
+    active_style = style_active or _has_artist_tag(prompt)
+    if active_style and preset == CUSTOM:
+        quality = "masterpiece, best quality, highres, absurdres"
+    else:
+        quality = POSITIVE_DEFAULT if preset == CUSTOM else (
+            "masterpiece, best quality" if mode == FINE else "masterpiece, best quality, score_7"
+        )
+    tags = [quality, "safe"]
+    cast_for_count = [(row[0], profiles[row[0]][0], profiles[row[0]][1]) for row in cast if row[0] in profiles]
+    if not re.search(r"\b[1-9](?:girl|boy)s?\b", prompt, re.I):
+        tags.extend(_count_tags(cast_for_count))
+    back_view = bool(re.search(r"\b(?:back to viewer|from behind|back view)\b", prompt, re.I))
+    descriptions = [
+        f"Exactly {count} distinct people in one continuous wide scene"
+        + ("." if back_view else ", all faces visible.")
+    ]
     if interaction in ("并肩散步", "一起奔跑"):
         motion = "walking" if interaction == "并肩散步" else "running"
         tags.extend(["full body", "wide shot", motion, "feet in frame", "outdoors"])
-    if INTERACTIONS.get(interaction):
+    focus = DUET_FOCUS.get(interaction) if count == 2 else None
+    if focus:
+        tags.append(focus[0])
+        if interaction == "双人 · 击掌" and "high five overhead" in prompt:
+            tags.extend(["arms up", "hands above head"])
+            descriptions.append("They give each other an energetic high five above their heads. Their raised palms make contact high in the air.")
+        else:
+            descriptions.append(focus[1] + ".")
+    elif INTERACTIONS.get(interaction):
         descriptions.append("They " + INTERACTIONS[interaction] + ".")
     series_tags = []
     for index, (name, action, expression, outfit) in enumerate(cast):
@@ -398,17 +584,26 @@ def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None):
         details = [translate_caption(features, report), outfit, expression]
         if interaction in PAIR_ACTIONS:
             action = PAIR_ACTIONS[interaction][index]
-        if not INTERACTIONS.get(interaction):
+        if not focus and not INTERACTIONS.get(interaction):
             details.append(action)
+        extra = subject_details[index] if subject_details and index < len(subject_details) else ""
+        if extra:
+            details.append(extra)
+        details = [d.strip().rstrip(".。") for d in details if d and d.strip().rstrip(".。")]
         position = POSITIONS[count][index]
         if regions is not None:
             regions.append(", ".join(filter(None, (character_tag(name, series), series, *details))))
-        descriptions.append(f"On the {position}, {name.title()}: " + ", ".join(filter(None, details)) + ".")
+        descriptions.append(f"On the {position}, {name.title()}: " + ", ".join(details) + ".")
     for line in prompt.splitlines():
-        if line.strip():
-            descriptions.append(translate_caption(line.strip(), report).rstrip(".。") + ".")
+        cleaned = line.strip().rstrip(".。")
+        if cleaned:
+            descriptions.append(translate_caption(cleaned, report).rstrip(".。") + ".")
     tags.extend(dict.fromkeys(series_tags))
-    return ", ".join(tags) + ". " + " ".join(descriptions) + " No text or watermark."
+    tags.append("anime illustration")
+    if mode == FINE and preset == CUSTOM and not active_style and not _has_explicit_style(prompt):
+        tags.append("refined anime illustration, cohesive lighting, softly blended shadows, fine fabric textures, atmospheric depth")
+    joined_desc = re.sub(r"\.{2,}", ".", " ".join(descriptions))
+    return ", ".join(tags) + ". " + joined_desc + " No text or watermark."
 
 
 def render(workflow, report, repairs, descriptions, bindings, on_original):
@@ -451,44 +646,96 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
 
 def compile_prompt(prompt, report, mode=FAST, reference=None, reference_mode="char",
                    preset=RECOMMENDED, cast=(), interaction="各自动作", regional=False,
-                   repairs=(), compiled=False, trigger="", patch=None, selected_role=None, extra_negative=""):
+                   repairs=(), compiled=False, trigger="", patch=None, selected_role=None, extra_negative="",
+                   blueprint=None, style_active=False):
     active_reference = reference_mode if reference else None
     regions = [] if (regional or repairs) and cast else None
+    bp_extras = None
+    active_style = bool(style_active or _has_artist_tag(prompt))
+    if blueprint and cast and len(blueprint.get("subjects") or ()) == len(cast):
+        subjects=blueprint["subjects"]
+        bp_extras = [s.get("extra", "") for s in subjects]
+        if all(s.get('tag')==row[0] for s,row in zip(subjects,cast)):
+            cast=[(row[0],s.get('pose',row[1]),s.get('expression',row[2]),s.get('outfit',row[3]))
+                  for row,s in zip(cast,subjects)]
     if cast:
-        positive = group_prompt(prompt, cast, interaction, mode, report, preset, regions)
+        if blueprint and blueprint.get('layout'):
+            prompt=blueprint['layout']+'\n'+prompt
+        positive = group_prompt(prompt, cast, interaction, mode, report, preset, regions,
+                                subject_details=bp_extras, style_active=active_style)
+        if regions is not None and blueprint and len(blueprint.get("region_prompts") or ()) == len(cast):
+            regions[:] = list(blueprint["region_prompts"])
     elif patch:
         positive = translate_caption(prompt, report)
     elif compiled:
         positive = prompt
     else:
-        positive = prepare_prompt(prompt, mode, report, active_reference, preset, selected_role)
+        positive = prepare_prompt(prompt, mode, report, active_reference, preset, selected_role,
+                                  style_active=active_style)
     if trigger:
         positive = trigger + ", " + positive
-    negative = negative_prompt(mode, active_reference, preset)
+    neg_extras = []
     if extra_negative:
-        negative += ", " + extra_negative
+        neg_extras.append(extra_negative)
+    if (re.search(r"\bfull[- ]body\b|feet in frame|feet visible", positive, re.I)
+            and not re.search(r"\b(?:close[- ]?up|upper body|head and shoulders)\b", positive, re.I)):
+        neg_extras.append("upper body, close-up, portrait crop, cropped legs, cut off feet, out of frame feet")
+    if not cast and re.search(r"\b(?:closed eyes|eyes closed)\b", positive, re.I):
+        neg_extras.append("open eyes, staring at viewer")
+    if not cast and re.search(r"\b(?:looking away|looking out the window|back to viewer|from behind)\b", positive, re.I):
+        neg_extras.append("looking at viewer")
     if cast:
-        negative += ", solo, identical twins, duplicate person, extra people, fused bodies, split screen, collage, letterbox bars"
+        neg_extras.append("solo, identical twins, duplicate person, extra people, fused bodies, split screen, collage, letterbox bars")
+    if cast and blueprint and blueprint.get('layout'):
+        neg_extras.append('multiple views, comic panels, diptych, vertical divider, black border, separate tables')
+    if cast and re.search(r"\b(?:looking down|eyes focused down|reading together)\b", positive, re.I) and not re.search(r"\b(?:looking at viewer|friendly wave|waving)\b", positive, re.I):
+        neg_extras.append("looking at viewer, staring at camera")
+    if re.search(r"\b(?:raising one open hand|friendly wave)\b", positive, re.I) and not re.search(r"\b(?:both hands|double)\b", positive, re.I):
+        neg_extras.append("both hands raised, waving both hands, cropped hand, extra arms")
+    if re.search(r"\b(?:holding a cup|holding a book|peace sign|high[- ]?five|friendly wave)\b", positive, re.I):
+        neg_extras.append("fused fingers, malformed hands")
+    if len(cast)==2 and interaction in DUET_FOCUS:
+        neg_extras.append(DUET_FOCUS[interaction][2])
+    if len(cast)==2 and interaction == "双人 · 击掌" and not re.search(r"\b(?:crowd|bystanders)\b", positive, re.I):
+        neg_extras.append("third person, background people, bystanders, extra figure between them")
+    if len(cast)==2 and 'palms pressed flat' in prompt.lower():
+        neg_extras.append("splayed fingers, gap between palms")
+    if len(cast)==2 and 'looking at each other' in prompt.lower():
+        neg_extras.append("looking at viewer")
+    negative = _merge_unique_terms(negative_prompt(mode, active_reference, preset), *neg_extras)
     return positive, negative, regions
 
 
 def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mode="char",
              preset=RECOMMENDED, on_prompt=None, cast=(), interaction="各自动作",
              regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
-             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None, splits=None, selected_role=None, extra_negative=""):
+             face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None,
+             splits=None, selected_role=None, extra_negative="", patch_folder=None, aspect="", blueprint=None,
+             loras=(), rescale_cfg=True):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
     if not (INSTALL / "models" / "diffusion_models" / model).is_file():
         raise RuntimeError(f"模型尚未就绪：{model}")
     if reference and not (INSTALL / "models" / "loras" / REFERENCE_ADAPTER).is_file():
         raise RuntimeError(f"参考图模型尚未就绪：{REFERENCE_ADAPTER}")
+    active_loras = _normalize_loras(loras, lora, strength, trigger)
+    merged_trigger = _merge_unique_terms(*(item["trigger"] for item in active_loras if item["trigger"]))
+    style_active = _style_lora_active(active_loras) or _has_artist_tag(prompt)
     positive, negative, regions = compile_prompt(
         prompt, report, mode, reference, reference_mode, preset, cast, interaction,
-        regional, repairs, compiled, trigger, patch, selected_role, extra_negative)
+        regional, repairs, compiled, merged_trigger, patch, selected_role, extra_negative,
+        blueprint=blueprint, style_active=style_active)
     if on_prompt:
         on_prompt(positive + ("\n\n分区（从左到右）\n" + "\n".join(regions) if regions else ""), negative)
     start_comfy(report)
     report(f"正在生成{mode}，请稍候…")
+    if aspect in ASPECT_SIZES:
+        width, height = ASPECT_SIZES[aspect][0 if fine else 1]
+    elif cast:
+        width, height = (1440, 960) if fine else (1152, 768)
+    else:
+        width, height = (960, 1440) if fine else (768, 1152)
+    sampler_name = "er_sde" if (fine and not reference and not patch) else "euler"
     workflow = {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": model, "weight_dtype": "default"}},
         "2": {"class_type": "CLIPLoader", "inputs": {
@@ -502,29 +749,52 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
             "text": negative, "clip": ["2", 0],
         }},
         "6": {"class_type": "EmptyLatentImage", "inputs": {
-            "width": 960 if fine else 768, "height": 1440 if fine else 1152, "batch_size": 1,
+            "width": width, "height": height, "batch_size": 1,
         }},
         "7": {"class_type": "KSampler", "inputs": {
             "model": ["1", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0],
             "seed": random.randrange(2**48) if seed is None else seed,
             "steps": (30 if fine else 22) if reference else (32 if fine else 10),
-            "cfg": 4 if fine or reference else 1, "sampler_name": "euler",
+            "cfg": 4 if fine or reference else 1, "sampler_name": sampler_name,
             "scheduler": "simple", "denoise": 1,
         }},
         "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "NekoCanvas", "images": ["8", 0]}},
     }
-    if cast:
-        workflow["6"]["inputs"].update(width=1440 if fine else 1152, height=960 if fine else 768)
     if regions and regional:
-        regional_guidance(workflow, regions, splits=splits)
-    if lora:
+        r_strength = blueprint.get("region_strength", 0.38) if blueprint else 0.38
+        r_end = blueprint.get("region_end", 1.0) if blueprint else 1.0
+        regional_guidance(workflow, regions, splits=splits, strength=r_strength, end=r_end)
+    if blueprint and blueprint.get("anchor") and not patch and not reference:
+        structural_anchor(workflow, blueprint["anchor"], end=blueprint.get("anchor_end", 0.45))
+    if active_loras:
         if reference:
             raise ValueError("使用参考图时，请先在「角色增强」里关闭增强包。")
-        workflow["14"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
-            "model": ["1", 0], "lora_name": lora, "strength_model": strength,
+        cur_model, cur_clip = ["1", 0], ["2", 0]
+        for nid, item in zip(("14", "16", "17"), active_loras):
+            if _lora_needs_clip(item["name"]):
+                workflow[nid] = {"class_type": "LoraLoader", "inputs": {
+                    "model": cur_model, "clip": cur_clip,
+                    "lora_name": item["name"],
+                    "strength_model": item["strength"],
+                    "strength_clip": item["strength"],
+                }}
+                cur_model, cur_clip = [nid, 0], [nid, 1]
+            else:
+                workflow[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+                    "model": cur_model, "lora_name": item["name"], "strength_model": item["strength"],
+                }}
+                cur_model = [nid, 0]
+        workflow["7"]["inputs"]["model"] = cur_model
+        if cur_clip != ["2", 0]:
+            for key, node in workflow.items():
+                if node.get("class_type") == "CLIPTextEncode" and key not in ("14", "16", "17"):
+                    node["inputs"]["clip"] = cur_clip
+    if fine and not reference and not patch and rescale_cfg:
+        workflow["18"] = {"class_type": "RescaleCFG", "inputs": {
+            "model": workflow["7"]["inputs"]["model"], "multiplier": 0.7,
         }}
-        workflow["7"]["inputs"]["model"] = ["14", 0]
+        workflow["7"]["inputs"]["model"] = ["18", 0]
     if patch:
         from detailer import local_pass
         import shutil
@@ -538,12 +808,14 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
                 "image": source.relative_to(REFERENCE_INPUT).as_posix()}}
             with Image.open(source) as base:
                 local_pass(workflow, base, [("manual", box)], [positive],
-                           workflow["7"]["inputs"]["seed"], (), repaint=(positive, amount))
+                           workflow["7"]["inputs"]["seed"], (), repaint=(positive, amount), feather=not patch_folder)
+            if patch_folder:
+                workflow["9"]["inputs"]["filename_prefix"]=patch_folder+"/patch"
             return run_workflow(workflow, report)
     if export_size:
         workflow["15"] = {"class_type": "ImageScale", "inputs": {
             "image": ["8", 0], "upscale_method": "lanczos", "crop": "disabled",
-            "width": export_size if cast else 0, "height": 0 if cast else export_size,
+            "width": export_size if width >= height else 0, "height": 0 if width >= height else export_size,
         }}
         workflow["9"]["inputs"]["images"] = ["15", 0]
     if enhance and not reference:
@@ -667,7 +939,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v2.4.0 经典版")
+    root.title("NekoCanvas · v2.6.0 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)

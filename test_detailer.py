@@ -27,3 +27,12 @@ class DetailGraphTest(unittest.TestCase):
         self.assertEqual(graph["119"]["inputs"]["destination"], ["100", 0])
         self.assertEqual(graph["119"]["inputs"]["x"], 280)
         self.assertEqual(graph["9"]["inputs"]["filename_prefix"], "NekoCanvas_Edit")
+
+    def test_closed_eyes_and_fine_face_steps(self):
+        graph = {"7": {"inputs": {"model": ["1", 0], "cfg": 4, "sampler_name": "er_sde"}}, "9": {"inputs": {}}}
+        local_pass(graph, Image.new("RGB", (800, 800)), [("face", (400, 260, 240))],
+                   ["togawa sakiko, closed eyes, serene smile"], 7, [None])
+        self.assertIn("closed eyelids", graph["113"]["inputs"]["text"])
+        self.assertNotIn("detailed irises", graph["113"]["inputs"]["text"])
+        self.assertEqual(graph["114"]["inputs"]["steps"], 14)
+        self.assertEqual(graph["114"]["inputs"]["sampler_name"], "er_sde")

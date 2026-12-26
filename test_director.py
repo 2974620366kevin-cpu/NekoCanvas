@@ -46,3 +46,26 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(plan['choices']['服装'],'女仆 · 经典黑白')
         self.assertEqual(plan['choices']['场景'],'图书馆')
         self.assertFalse(plan['cast'])
+
+    def test_color_modified_outfit_not_hijacked(self):
+        plan = self.parse('祥子穿白色女仆装')
+        self.assertNotIn('服装', plan['choices'])
+        self.assertIn('白色女仆装', plan['text'])
+        plan2 = self.parse('祥子穿红色和服')
+        self.assertNotIn('服装', plan2['choices'])
+        self.assertIn('红色和服', plan2['text'])
+
+    def test_relational_clause_preserved(self):
+        plan = self.parse('祥子给爱音戴围巾，爱音害羞地笑着，雪夜街灯')
+        self.assertEqual([r[0] for r in plan['cast']], ['邦邦 · 丰川祥子', '邦邦 · 千早爱音'])
+        self.assertEqual(plan['choices']['场景'], '雪夜街灯')
+        self.assertEqual(plan['cast'][1][2], '笑容 · 腼腆浅笑')
+        self.assertIn('祥子给爱音戴围巾', plan['text'])
+        self.assertNotIn('给, 戴围巾', plan['text'])
+        self.assertNotIn(', 着', plan['text'])
+
+    def test_nicknames_and_style_shortcuts(self):
+        self.assertEqual(self.parse('波奇，水彩风')['choices']['角色'], '孤独摇滚 · 后藤一里')
+        self.assertEqual(self.parse('波奇，水彩风')['choices']['画风'], '淡彩水彩')
+        self.assertEqual(self.parse('初音，赛璐珞')['choices']['角色'], '动漫 · 初音未来')
+        self.assertEqual(self.parse('初音，赛璐珞')['choices']['画风'], '清爽动画赛璐珞')

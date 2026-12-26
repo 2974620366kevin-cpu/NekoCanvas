@@ -380,6 +380,16 @@ STYLES = {
     "梦幻粉彩": "soft pastel anime illustration, luminous peach and lavender hues, diffuse backlight",
     "黑白漫画": "monochrome manga illustration, expressive ink lines, screen-tone shading, high contrast",
     "清新厚涂": "painterly anime artwork, broad softly blended brushstrokes, textured fabric, layered ambient light",
+    "轻画风 · 甜美柔彩 (@mimoza)": "@mimoza, soft luminous pastel palette, delicate anime eyes, clean fine linework",
+    "轻画风 · 温馨萌系 (@rimukoro)": "@rimukoro, warm cozy anime aesthetic, gentle shading, expressive cute features",
+    "轻画风 · 高级线条 (@cogecha)": "@cogecha, refined crisp line art, stylish muted palette, delicate highlights",
+    "轻画风 · 清透光影 (@ogipote)": "@ogipote, translucent anime coloring, sparkling rim light, crisp detailed hair",
+    "轻画风 · 精致日系 (@nayt_layt)": "@nayt_layt, polished modern anime illustration, soft blush, refined folds",
+    "轻画风 · 通透赛璐珞 (@na_tarapisu153)": "@na_tarapisu153, crisp transparent cel coloring, bright airy light, lively expression",
+    "轻画风 · 氛围厚涂 (@pottsness)": "@pottsness, rich atmospheric brushwork, luminous depth, painterly highlights",
+    "轻画风 · 华丽细节 (@ask)": "@ask_(askzy), intricate costume detail, poetic soft lighting, graceful silhouette",
+    "轻画风 · 复古赛璐珞 (@mitsumi)": "@mitsumi_misato, nostalgic 90s anime cel look, soft grain, warm film palette",
+    "轻增强 · 清透日系精修": "clean refined anime linework, luminous skin shading, delicate iris highlights, balanced contrast, crisp details",
 }
 
 OUTFITS = {

@@ -1,8 +1,13 @@
 """Download the two optional anime detectors from pinned upstream revisions."""
 import hashlib
+import importlib.util
 from pathlib import Path
+import subprocess
+import sys
+from threading import Lock
 from urllib.request import urlopen
 
+LOCK = Lock()
 
 MODELS = {
     "face": ("1.4", "784dc4c0bb692351ddcdbe6131a050b17d3025d5",
@@ -20,16 +25,36 @@ def install():
         if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
             print(f"{kind} verified")
             continue
-        url = (f"https://huggingface.co/deepghs/anime_{kind}_detection/resolve/{revision}/"
-               f"{kind}_detect_v{version}_n/model.onnx")
-        with urlopen(url, timeout=120) as response:
-            data = response.read()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise RuntimeError(f"{kind} model checksum mismatch")
+        path = (f"deepghs/anime_{kind}_detection/resolve/{revision}/"
+                f"{kind}_detect_v{version}_n/model.onnx")
+        for host in ("hf-mirror.com", "huggingface.co"):
+            try:
+                with urlopen(f"https://{host}/{path}", timeout=60) as response:
+                    data = response.read(32*1024**2)
+                if hashlib.sha256(data).hexdigest() != digest:
+                    raise RuntimeError(f"{kind} model checksum mismatch")
+                break
+            except (OSError, RuntimeError):
+                if host=="huggingface.co":
+                    raise
         pending = target.with_suffix(".part")
         pending.write_bytes(data)
         pending.replace(target)
         print(f"{kind} installed")
+
+
+def ensure_runtime():
+    """Called only after confirmation. Keep dependencies in the ComfyUI environment."""
+    if importlib.util.find_spec('onnxruntime') is None:
+        python=Path(sys.executable).with_name('python.exe')
+        if sys.prefix==sys.base_prefix or not python.is_file():
+            raise RuntimeError('请使用 ComfyUI 的虚拟环境启动 NekoCanvas。')
+        subprocess.run([str(python),'-I','-m','pip','install','--disable-pip-version-check',
+                        '--only-binary=:all:','onnxruntime'],check=True,timeout=360,
+                       creationflags=subprocess.CREATE_NO_WINDOW,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        importlib.invalidate_caches()
+    importlib.import_module('onnxruntime')
+    install()
 
 
 if __name__ == "__main__":

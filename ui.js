@@ -36,12 +36,17 @@ function btn(parent,label,fn,cls='',symbol=''){let b=el('button',cls,label);if(s
 const short=s=>s?.split(' · ').at(-1)||'';
 let api,db,d,files=[],favs=[],current='',meta,stamp='',revision=-1,page='home',jobs={},serial=0,latest='',galleryLimit=32,editing=false;
 let toastId,saveId,undo=null,dialogName='',ticks=0;
-function toast(text){clearTimeout(toastId);$('toast').textContent=text;$('toast').hidden=false;toastId=setTimeout(()=>$('toast').hidden=true,4000)}
+function toast(text){
+ clearTimeout(toastId);
+ const target=$('dialog').open?$('dialog'):document.body,notice=$('toast');
+ if(notice.parentNode!==target)target.append(notice);
+ notice.textContent=text;notice.hidden=false;toastId=setTimeout(()=>notice.hidden=true,4000)
+}
 window.addEventListener('unhandledrejection',e=>toast(e.reason?.message||'操作未完成，请重试'));
 const call=(key,...args)=>api[key](...args);
 const defaults=()=>({text:'',choices:{},count:1,multi:false,splits:[],cast:[['','','',''],['','','','']],interaction:'各自动作',
 mode:db.fine?'精细插画':'快速预览',preset:'Anima 推荐',export:'原尺寸',regional:true,face:false,hand:false,enhance:false,
-seed:'',pack:'',trigger:'',strength:.65,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
+seed:'',pack:'',trigger:'',strength:.65,loras:[],rescaleCfg:true,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
 function save(){clearTimeout(saveId);saveId=setTimeout(()=>call('save',d,++serial),180)}
 function update(){delete d.negativeExtra;d.compiled=false;render();save()}
 function modal(title,kind=''){$('inside').classList.remove('inspecting','fitLarge');dialogName=kind;$('dialogTitle').textContent=title;release($('inside'));if(!$('dialog').open)$('dialog').showModal();return $('inside')}
@@ -50,8 +55,8 @@ $('dialog').addEventListener('cancel',()=>{if(downloading)call('download_state',
 $('dialog').onclick=e=>{if(e.target===$('dialog')){let r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal()}};
 function ask(title,msg,action){let m=modal(title);m.append(el('p','',msg));let row=el('div','bar');m.append(row);btn(row,'取消',closeModal);btn(row,'确认',()=>{closeModal();action()},'primary')}
 function resetForm(){ask('重置创作设置','清空本次描述、预设与参数，保留图库作品。',()=>{d=defaults();undo=null;update()})}
-function clearChoices(){if(db.bindings[db.catalog['角色'][d.choices['角色']]]?.lora===d.pack){d.pack='';d.trigger=''}d.choices={};update()}
-function example(){undo=null;d.focus=null;d.text='sunlit garden after rain, dappled light through leaves, natural pose, gentle smile';d.multi=false;d.choices={'角色':'邦邦 · 丰川祥子','服装':'格纹背带裙'};d.pack='';d.reference='';update()}
+function clearChoices(){switchBoundPack(d.choices['角色']);d.choices={};update()}
+function example(){undo=null;d.focus=null;d.text='sunlit garden after rain, dappled light through leaves, natural pose, gentle smile';d.multi=false;d.choices={'角色':'邦邦 · 丰川祥子','服装':'格纹背带裙'};d.loras=[];syncPackFields();d.reference='';update()}
 async function tidy(){if(undo!==null){d.text=undo;undo=null}else{let v=await call('tidy',d.text,d.multi);if(d.text===v)return toast('没有重复行或可展开的标签，原文已保留');undo=d.text;d.text=v}update()}
 $('input').oninput=()=>{delete d.negativeExtra;d.text=$('input').value;d.compiled=false;undo=null;writing();save()};
 function writing(){visionLabel();$('dreamHint').textContent=L('只用下方描述和当前画质画一张，不套用手动预设。','One image using the brief and quality only.');$('askWriter').textContent=L('英文预览','English preview');$('dream').textContent=L('✦ 一句话画图','✦ Just draw');$('planScene').textContent=L('智能拆解','Plan');$('restoreScene').hidden=!directorUndo;$('length').textContent=d.text.length+' 字';$('tidy').innerHTML=icon('wand')+(undo!==null?'撤销整理':'整理提示词')}
@@ -90,11 +95,14 @@ function render(){
  }
  let ex=$('extras');ex.replaceChildren();
  if(!d.multi)btn(ex,d.reference?'参考已选':'参考图',referenceDialog,'extra'+(d.reference?' has':''),'photos');
- btn(ex,d.pack?'增强已启用':'增强包',packDialog,'extra'+(d.pack?' has':''),'box');
+ const activeCount=(d.loras?.length||0)||(d.pack?1:0);
+ btn(ex,activeCount?'增强 ×'+activeCount:'增强包',packDialog,'extra'+(activeCount?' has':''),'box');
  let quality=$('quality');quality.replaceChildren();
  ['快速预览','精细插画','高清细化'].forEach((v,i)=>btn(quality,v,()=>{d.mode=i?'精细插画':'快速预览';d.enhance=i===2;update()},(d.enhance?2:d.mode==='精细插画'?1:0)===i?'on':''));
- let w=d.mode==='精细插画'?960:768;if(d.enhance)w=w*4/3;
- $('resolution').textContent=d.export==='原尺寸'?(d.multi?w*1.5+' × '+w:w+' × '+w*1.5):d.export;
+ const fine=d.mode==='精细插画';
+ const dimensions=fine?{portrait:[960,1440],landscape:[1440,960],square:[1152,1152],wide:[1536,864],tall:[864,1536]}:{portrait:[768,1152],landscape:[1152,768],square:[960,960],wide:[1280,720],tall:[720,1280]};
+ const size=dimensions[d.aspect]||dimensions[d.multi?'landscape':'portrait'];
+ $('resolution').textContent=d.export==='原尺寸'?size.map(n=>d.enhance&&(!d.reference||d.multi)?Math.round(n/12)*16:n).join(' × '):d.export;
  $('currentOpts').textContent=[d.face?'脸部':'',d.hand?'手部':'',d.seed?'固定种子':'随机种子'].filter(Boolean).join(' · ')
 }
 function personal(i){
@@ -116,16 +124,20 @@ function picker(key,i=-1,k=0){
  function choose(v){
   if(i>=0){d.cast[i][k]=v}
   else{d.choices[key]=v;if(key==='角色'){
-    const bind=db.bindings[values[v]];
-    if(bind&&!d.reference){d.pack=bind.lora;d.strength=bind.strength;d.trigger=bind.trigger}
-    else if(db.bindings[values[active]]?.lora===d.pack){d.pack='';d.trigger=''}
+    switchBoundPack(active,v);
   }}
   closeModal();update();if(i>=0&&k)personal(i)
  }
- let favoritesOnly=false,mine=false,own=db.custom[key]||{};
+ let favoritesOnly=false,mine=false,own=db.custom[key]||{},styleGroup='all';
  if(key!=='角色'){
   btn(tools,'新增'+key,()=>editCard(),'primary','plus');
   let filter=btn(tools,'我的预设 · '+Object.keys(own).length,()=>{mine=!mine;filter.classList.toggle('on',mine);draw()},'pill');
+ }
+ if(key==='画风'){
+  for(const [id,label] of [['all','全部画风'],['artist','轻画风 · @画师'],['classic','经典画风']]){
+   const gb=btn(tools,label,()=>{styleGroup=id;tools.querySelectorAll('.styleFilterBtn').forEach(x=>x.classList.toggle('on',x.dataset.sg===id));draw()},'pill styleFilterBtn'+(id==='all'?' on':''));
+   gb.dataset.sg=id;
+  }
  }
  function editCard(old=''){
   let box=modal((old?'编辑':'新增')+key),name=row(box,'名称',el('input'));
@@ -268,6 +280,11 @@ function picker(key,i=-1,k=0){
   release(result);result.classList.toggle('visualGrid',!!cards&&!list);result.dataset.group=key;let q=input.value.trim().toLowerCase();
   for(let v of keys){
    let personalCard=Object.hasOwn(own,v);if(mine&&!personalCard)continue;
+   if(key==='画风'&&styleGroup!=='all'){
+    const isLight=v.startsWith('轻画风')||v.startsWith('轻增强')||/@[a-z0-9_]+/i.test(values[v]);
+    if(styleGroup==='artist'&&!isLight)continue;
+    if(styleGroup==='classic'&&isLight)continue;
+   }
    if(favoritesOnly&&!prefs.roles?.includes(v))continue;
    if(series!=='全部作品'&&!v.startsWith(series+' · '))continue;
    if(onlyArt&&!db.samples.includes(key+'/'+v)&&!(showLocal&&coverFor(v)))continue;
@@ -290,6 +307,14 @@ function picker(key,i=-1,k=0){
    if(!list&&showLocal&&cover&&files.some(x=>x[1]===cover)){thumb(b,cover,320);if(cards)b.append(el('em','localMark','♥'))}
    else if(!list&&db.samples.includes(key+'/'+v)){sampleImage(b,key+'/'+v);b.append(el('em','sampleTag','Anima'))}
    else if(!list&&recipe)b.append(sketch(key,recipe));
+   else if(key==='画风'&&!list){
+    const swatch=el('div','styleSwatch');
+    const hue=(Array.from(v).reduce((s,c)=>s+c.charCodeAt(0),0)*37)%360;
+    swatch.style.background='linear-gradient(135deg,hsl('+hue+' 78% 92%),hsl('+((hue+58)%360)+' 74% 86%))';
+    const tagMatch=values[v].match(/@[a-z0-9_()]+/i);
+    swatch.append(el('span','',tagMatch?tagMatch[0]:(v.startsWith('轻增强')?'✦ 精修':'画风')));
+    b.append(swatch);
+   }
    else if(key==='角色'){let avatar=el('div','avatar',short(v).slice(0,1));avatar.style.setProperty('--tone',v.charCodeAt(v.length-1)%360);b.append(avatar)}
    b.append(el('span','',label?L(short(v),label):short(v)),el('small','',key==='角色'?v.split(' · ')[0]+' · '+values[v]:values[v]));
    if(personalCard)btn(parent,'我的 · 编辑',()=>editCard(v),'quiet');
@@ -310,32 +335,91 @@ function picker(key,i=-1,k=0){
 }
 function advanced(){
  let m=modal('高级设置');
+ const ratios={'':L('自动','Auto'),portrait:'2:3',landscape:'3:2',square:'1:1',wide:'16:9',tall:'9:16'};
+ row(m,L('画幅','Aspect ratio'),chooseSelect(Object.values(ratios),ratios[d.aspect||''],label=>{d.aspect=Object.keys(ratios).find(k=>ratios[k]===label);update()}));
  selectField(m,'导出尺寸','export',['原尺寸','长边 2K','长边 4K']);
  selectField(m,'质量词方案','preset',['Anima 推荐','我的原有预设']);
- for(let [k,l] of [['face','面部细化'],['hand','手部修复 · 实验'],['regional','多人分区引导']]){
-  let c=el('input');c.type='checkbox';c.checked=d[k];c.onchange=()=>{d[k]=c.checked;update()};row(m,l,c)
+ for(let [k,l] of [['face','面部细化'],['hand','手部修复 · 实验'],['regional','多人分区引导'],['rescaleCfg','RescaleCFG 线条优化（精细模式）']]){
+  let c=el('input');c.type='checkbox';c.checked=d[k]!==false&&!!d[k];c.onchange=()=>{d[k]=c.checked;update()};row(m,l,c)
  }
  let seed=el('input');seed.value=d.seed;seed.placeholder='留空随机';seed.oninput=()=>{d.seed=seed.value.trim();save()};row(m,'随机种子',seed);
  if(meta?.seed)btn(m,'用画布作品的种子',()=>{d.seed=meta.seed;seed.value=d.seed;update()},'pill');
  m.append(el('p','','细化会额外占用显存。2K / 4K 导出采用等比缩放。'));btn(m,'完成',()=>{closeModal();render()},'primary')
 }
-function packDialog(){
- let m=modal('增强包  /  LoRA');
- btn(m,'在线搜索与导入',openPacks,'primary','box');
- row(m,'本机增强包',chooseSelect(['关闭',...db.packs],d.pack||'关闭',v=>{
-  d.pack=v==='关闭'?'':v;if(d.pack){d.reference='';d.focus=null}d.trigger=db.keywords[v]?.keyword||(/backgwa/i.test(v)?'backgwa':'');update();packDialog()}));
- if(d.pack){
-  let scale=el('input');scale.type='range';scale.min=0;scale.max=1.5;scale.step=.05;scale.value=d.strength;
-  let r=el('div','formline');let amount=el('b','',d.strength);r.append(el('span','','影响强度'),scale,amount);m.append(r);
-  scale.oninput=()=>{d.strength=Number(scale.value);amount.textContent=d.strength.toFixed(2);save()};
-  let trigger=el('input');trigger.value=d.trigger;trigger.oninput=()=>{d.trigger=trigger.value;save()};row(m,'触发词',trigger)
+function canUsePack(name){
+ return db.packs.includes(name)&&db.packMeta?.[name]?.compatible!==false
+}
+function switchBoundPack(previous,next){
+ const roles=db.catalog['角色'],old=db.bindings[roles[previous]],bind=db.bindings[roles[next]];
+ if(old)d.loras=d.loras.filter(x=>x.name!==old.lora);
+ if(bind&&!d.reference&&canUsePack(bind.lora)&&!d.loras.some(x=>x.name===bind.lora)){
+  if(d.loras.length>=3)toast(L('已选满 3 层，未添加角色增强包','All 3 slots in use. Character add-on skipped.'));
+  else d.loras.unshift({name:bind.lora,strength:bind.strength,trigger:bind.trigger||'',kind:'角色'})
  }
- if(!d.multi&&d.choices['角色'])btn(m,d.pack?'记住此角色的设置':'解除该角色的绑定',async()=>{db.bindings=await call('bind_pack',d.choices['角色'],d.pack,d.strength,d.trigger);closeModal();toast(d.pack?'已保存角色增强设置':'已解除角色绑定')},'pill');
- m.append(el('p','','建议从 0.65 开始。增强包影响整幅画，不能和参考图同时使用。'));btn(m,'完成',closeModal,'primary')
+ syncPackFields()
+}
+function loadPackSettings(){
+ if(d.reference)d.loras=[];
+ else if(!Array.isArray(d.loras)||!d.loras.length){
+  const info=db.packMeta?.[d.pack]||{};
+  d.loras=d.pack?[{name:d.pack,strength:d.strength,trigger:d.trigger??info.keyword??'',kind:info.category||''}]:[]
+ }
+ const count=d.loras.length;
+ d.loras=d.loras.filter(x=>x?.name&&canUsePack(x.name));
+ syncPackFields();
+ return d.loras.length===count
+}
+function syncPackFields(){
+ d.loras=(d.loras||[]).slice(0,3);
+ if(d.loras.length){d.pack=d.loras[0].name;d.strength=d.loras[0].strength;d.trigger=d.loras[0].trigger||''}
+ else{d.pack='';d.trigger=''}
+}
+function packDialog(){
+ loadPackSettings();
+ let m=modal('增强包 / LoRA（最多叠加 3 层）');
+ let top=el('div','bar packActions');m.append(top);
+ btn(top,'在线搜索（国内直连）',()=>openPacks(),'primary','box');
+ btn(top,'导入文件（可多选）',async()=>{let r=await call('tool','packs','');if(r.packs?.length){db=await call('init');for(const n of r.packs)if(canUsePack(n)&&d.loras.length<3&&!d.loras.some(x=>x.name===n)){d.reference='';d.focus=null;const info=db.packMeta?.[n]||{};d.loras.push({name:n,strength:info.strength||.65,trigger:info.keyword||'',kind:info.category||''})}syncPackFields();update();packDialog()}},'','folder');
+ btn(top,'导入文件夹',async()=>{let r=await call('tool','packs_folder','');if(r.packs?.length){db=await call('init');toast('已导入 '+r.packs.length+' 个 Anima 增强包');packDialog()}},'quiet','folder');
+ btn(top,'打开目录',()=>call('lora_folder'),'quiet','folder');
+ const warning=el('div','loraWarn');m.append(warning);
+ function updateStrength(){
+  const total=d.loras.reduce((s,x)=>s+Number(x.strength||0),0);
+  warning.hidden=total<=1.5;
+  warning.textContent=L('当前总强度为 '+total.toFixed(2)+'，建议降至 1.50 以内。','Total strength '+total.toFixed(2)+'. Try 1.50 or less.')
+ }
+ updateStrength();
+ d.loras.forEach((item,idx)=>{
+  let box=el('div','loraSlot');m.append(box);
+  let head=el('div','bar');box.append(head);
+  const info=db.packMeta?.[item.name]||{};
+  head.append(el('b','',(idx+1)+' · '+(info.title||item.name)),el('div','grow'));
+  if(info.needs_clip)head.append(el('em','clipBadge','CLIP'));
+  if(info.category)head.append(el('small','',info.category));
+  btn(head,'',()=>{d.loras.splice(idx,1);syncPackFields();update();packDialog()},'','x');
+  let scale=el('input');scale.type='range';scale.min=0;scale.max=1.5;scale.step=.05;scale.value=item.strength;
+  let r=el('div','formline');let amount=el('b','',Number(item.strength).toFixed(2));r.append(el('span','','影响强度'),scale,amount);box.append(r);
+  scale.oninput=()=>{item.strength=Number(scale.value);amount.textContent=item.strength.toFixed(2);syncPackFields();updateStrength();save()};
+  let trig=el('input');trig.placeholder='触发词（没有可留空）';trig.value=item.trigger||'';trig.oninput=()=>{item.trigger=trig.value;syncPackFields();save()};row(box,'触发词',trig);
+  const sugg=info.suggested_triggers||[];
+  if(sugg.length){let tr=el('div','triggerRow');box.append(tr);for(let w of sugg.slice(0,6))btn(tr,w,()=>{item.trigger=w;trig.value=w;syncPackFields();save()})}
+ });
+ if(d.loras.length<3){
+  const avail=db.packs.filter(n=>canUsePack(n)&&!d.loras.some(x=>x.name===n));
+  row(m,d.loras.length?'叠加本机增强包':'本机增强包',chooseSelect(['关闭',...avail],'关闭',v=>{
+   if(v==='关闭')return;
+   const info=db.packMeta?.[v]||{};
+   d.reference='';d.focus=null;
+   d.loras.push({name:v,strength:info.strength||.65,trigger:info.keyword||db.keywords[v]?.keyword||(/backgwa/i.test(v)?'backgwa':''),kind:info.category||''});
+   syncPackFields();update();packDialog()
+  }));
+ }
+ if(!d.multi&&d.choices['角色'])btn(m,d.pack?'记住此角色的主增强包':'解除该角色的绑定',async()=>{db.bindings=await call('bind_pack',d.choices['角色'],d.pack,d.strength,d.trigger);closeModal();toast(d.pack?'已保存角色增强设置':'已解除角色绑定')},'pill');
+ m.append(el('p','','推荐叠加顺序：质感增强 (0.30) + 画风 (0.50) + 角色 (0.65)。增强包不可与参考图同时使用。'));btn(m,'完成',closeModal,'primary')
 }
 async function setRef(name=''){
  let path=await call('reference',name);if(!path)return;
- d.reference=path;d.focus=null;d.pack='';d.multi=false;update();referenceDialog()
+ d.reference=path;d.focus=null;d.loras=[];syncPackFields();d.multi=false;update();referenceDialog()
 }
 async function referenceDialog(){
  let m=modal('参考图');btn(m,'选择本地图片',()=>setRef(),'primary','photos');if(current)btn(m,'使用画布作品',()=>setRef(current));
@@ -423,6 +507,9 @@ function details(){
  if(d.choices['角色'])btn(m,'设为'+short(d.choices['角色'])+'的封面',async()=>{db.covers=await call('cover',d.choices['角色'],current);closeModal();toast('已更新角色封面')},'pill');
  let p=el('p','section',meta.text||meta.recipe.prompt||'没有可读取的提示词');p.style='max-height:260px;overflow:auto;user-select:text';m.append(p);
  if(meta.recipe.vision)showVision(m,meta.recipe.vision);
+ let copyBar=el('div','bar');m.append(copyBar);
+ btn(copyBar,'复制提示词',()=>copyText(meta.recipe.positive||meta.text||meta.recipe.prompt||'','已复制提示词'),'pill');
+ if(meta.seed)btn(copyBar,'复制种子',()=>copyText(meta.seed,'已复制种子'),'pill');
  btn(m,'复用设置',restore,'primary','reset');btn(m,'用作参考',()=>setRef(current),'','photos');btn(m,'打开目录',()=>call('folder'),'','folder')
 }
 async function retouch(){
@@ -440,9 +527,9 @@ function restore(){
   v.text=r.description??(r.prompt||active.text||'').split('\n').filter(x=>!parts.includes(x)).join('\n');
   v.negativeExtra=r.negativeExtra||'';v.choices=r.choices||{};for(let key of Object.keys(v.choices))if(!db.catalog[key]?.[v.choices[key]])delete v.choices[key];
   v.multi=!!r.multi;if(v.multi)v.cast=r.cast.map(row=>row.map(t=>t==='不使用'?'':t));
-  for(let k of ['mode','preset','splits','regional','enhance','face','hand','export','strength','trigger','fidelity'])if(s[k]!==undefined)v[k]=s[k];
+  for(let k of ['mode','preset','splits','regional','enhance','face','hand','export','strength','trigger','fidelity','loras','rescaleCfg','aspect'])if(s[k]!==undefined)v[k]=s[k];
   v.seed=r.seed??active.seed;v.reference=r.reference||'';v.focus=r.focus||null;v.refMode=s.ref_mode||'角色';v.interaction=r.interaction||'各自动作';
-  v.pack=s.lora&&s.lora!=='关闭'?s.lora:'';v.compiled=r.compiled??!r.prompt;d=v;undo=null;render();save();toast('已恢复创作设置')
+  v.pack=s.lora&&s.lora!=='关闭'?s.lora:'';v.compiled=r.compiled??!r.prompt;d=v;const complete=loadPackSettings();undo=null;render();save();toast(complete?'已恢复创作设置':L('已恢复设置，跳过缺失或不兼容的增强包','Settings restored. Missing or incompatible add-ons skipped.'))
  })
 }
 function go(view){
@@ -457,9 +544,29 @@ $('filter').oninput=()=>{
  if(!q){matches=null;return gallery()}
  filterTimer=setTimeout(async()=>{let names=await call('find',q);if(ticket===filterSeq){matches=new Set(names);gallery()}},240)
 };
+let galleryFilter='all';
 function gallery(){
- $('galleryTitle').textContent=page==='stars'?'收藏作品':'作品图库';let box=$('masonry');release(box);
- let q=$('filter').value.trim().toLowerCase();let all=files.filter(([,n])=>(page!=='stars'||favs.includes(n))&&(!q||!matches||matches.has(n)));
+ $('galleryTitle').textContent=page==='stars'?'收藏作品':'作品图库';
+ let bar=$('gallery').querySelector('.galleryChips');
+ if(!bar){
+  bar=el('div','galleryChips');
+  $('gallery').insertBefore(bar,$('masonry'));
+ }
+ bar.replaceChildren();
+ const kinds=[['all','全部'],['fav','仅收藏'],['detail','细化作品'],['local','局部修改']];
+ for(const [id,label] of kinds){
+  btn(bar,label,()=>{galleryFilter=id;galleryLimit=32;gallery()},galleryFilter===id?'on':'');
+ }
+ let box=$('masonry');release(box);
+ let q=$('filter').value.trim().toLowerCase();
+ let all=files.filter(([,n])=>{
+  if(page==='stars'&&!favs.includes(n))return false;
+  if(galleryFilter==='fav'&&!favs.includes(n))return false;
+  if(galleryFilter==='detail'&&!n.startsWith('NekoCanvas_Detail_'))return false;
+  if(galleryFilter==='local'&&!/^NekoCanvas_(Local|Edit)_/.test(n))return false;
+  return !q||!matches||matches.has(n);
+ });
+ bar.append(el('small','galleryCount',all.length+' 张'));
  for(let [,n] of all.slice(0,galleryLimit)){
   let card=el('article','piece');box.append(card);thumb(card,n,460);card.firstChild.onclick=()=>{go('home');selectArt(n)};
   let r=el('div','bar');card.append(r);r.append(el('small','',n.replace('NekoCanvas_','').replace(/_?\.png$/,'')),el('div','grow'));
@@ -468,7 +575,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.4.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.6.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -570,67 +677,167 @@ document.addEventListener('keydown',e=>{
  if(e.key.toLowerCase()==='f'&&page==='home'&&!e.ctrlKey)wide()
 });
 window.addEventListener('pywebviewready',async()=>{
- api=window.pywebview.api;db=await api.init();d=Object.assign(defaults(),db.draft);favs=await api.favorites();
+ api=window.pywebview.api;db=await api.init();d=Object.assign(defaults(),db.draft);loadPackSettings();favs=await api.favorites();
  render();await poll();setInterval(poll,520);startTour();await initRoom();window.ready=true
 });
 
-let downloading=false,searchRun=0;
-async function openPacks(){
+let downloading=false,searchRun=0,activeChannel='cn';
+const providerLabel={modelscope:'魔搭直连','hf-mirror':'HF镜像',huggingface:'HF',civitai:'Civitai',local:'本机'};
+function inChatStudio(){return document.body.classList.contains('chatting')&&typeof roomLoras!=='undefined'}
+function canStackPack(name){
+ const active=inChatStudio()?roomLoras:d.loras||[];
+ return active.length<3&&!active.some(x=>x.name===name)
+}
+async function openPacks(previous=null){
  if(downloading)return toast('请等待当前下载结束');
- let m=modal('增强包库','packs'),q=el('input');q.type='search';q.placeholder='输入角色名，或粘贴 Civitai / Hugging Face 链接';
- q.value=d.multi?'':short(d.choices['角色']);let line=el('div','bar packSearch');m.append(line);line.append(q);
+ activeChannel=db.channel||'cn';
+ let m=modal(L('增强包库','Add-on library'),'packs'),q=el('input');q.type='search';q.placeholder='输入关键词，或粘贴 魔搭 / HF镜像 / Civitai 链接';
+ q.value=previous?.input??(inChatStudio()||d.multi?'':short(d.choices['角色']));let line=el('div','bar packSearch');m.append(line);line.append(q);
  let find=btn(line,'搜索',()=>search(q.value.trim()),'primary');
- let bar=el('div','bar');m.append(bar);btn(bar,'推荐',()=>search(null));btn(bar,'热门',()=>search(''));btn(bar,'已安装',packDialog);
- bar.append(el('div','grow'));btn(bar,'导入本地文件',async()=>{closeModal();let result=await call('tool','packs',q.value);if(result.pack)await acceptPack(result.pack)},'quiet','folder');
- let note=el('p','', '仅显示 Anima 候选。请核对作品和作者说明。'),grid=el('div','packGrid');m.append(note,grid);
- q.onkeydown=e=>{if(e.key==='Enter')search(q.value.trim())};
- async function search(query){
-  const ticket=++searchRun;note.textContent='正在查找增强包…';grid.replaceChildren();find.disabled=true;
-  const res=await call('library',query);
-  if(ticket!==searchRun||!grid.isConnected)return;
-  find.disabled=false;note.textContent=res.error||(!res.rows.length?'没有找到，试试英文短名或粘贴作者链接。':res.rows.length+' 个候选 · 点击查看版本、关键词与授权入口');
+ let chRow=el('div','channelTabs');m.append(chRow);
+ const channels=[['cn','国内直连（推荐）'],['modelscope','魔搭 ModelScope'],['hf-mirror','HF 镜像'],['global','Civitai 国际源']];
+ function drawChannels(){
+  chRow.replaceChildren();
+  for(const [id,label] of channels)btn(chRow,label,async()=>{activeChannel=id;db.channel=id;drawChannels();search(lastQuery);await call('set_channel',id)},activeChannel===id?'on':'')
+ }
+ drawChannels();
+ let bar=el('div','bar packActions');m.append(bar);
+ let catFilter=previous?.category||'all',lastRows=[],installedMode=false;
+ btn(bar,'精选',()=>{installedMode=false;search(null)});
+ btn(bar,'热门',()=>{installedMode=false;search('')});
+ btn(bar,'本机已装',showInstalled,'pill');
+ bar.append(el('div','grow'));
+ btn(bar,'导入文件',async()=>{closeModal();let result=await call('tool','packs',q.value);if(result.pack)await acceptPack(result.pack,false)},'quiet','folder');
+ btn(bar,'导入文件夹',async()=>{let result=await call('tool','packs_folder','');if(result.packs?.length){db=await call('init');toast('已导入 '+result.packs.length+' 个 Anima 增强包');showInstalled()}},'quiet','folder');
+ btn(bar,'打开目录',()=>call('lora_folder'),'quiet','folder');
+ let catBar=el('div','styleChips');m.append(catBar);
+ function drawCats(){
+  catBar.replaceChildren();
+  for(const [id,label] of [['all','全部类别'],['画风','画风'],['增强','质感增强'],['角色','角色']]){
+   btn(catBar,label,()=>{catFilter=id;drawCats();if(!installedMode&&lastRows.length)renderRows(lastRows)},catFilter===id?'on':'');
+  }
+ }
+ drawCats();
+ let note=el('p','', '仅显示 Anima 候选，默认走国内直连通道。请核对作品与作者说明。'),grid=el('div','packGrid');m.append(note,grid);
+ let lastQuery=null;
+ q.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)search(q.value.trim())};
+ function renderRows(rows){
+  grid.replaceChildren();grid.classList.remove('installedList');
+  const shown=catFilter==='all'?rows:rows.filter(item=>(item.category||'')===catFilter);
+  note.textContent=!shown.length?'当前筛选下没有结果，试试切换类别或通道。':shown.length+' 个候选 · 点击查看版本、触发词与一键叠加';
   let waiting=[];
-  for(let item of res.rows||[]){
-   let b=btn(grid,'',()=>packDetail(item,q.value),'packTile');b.title=item.title;
+  for(let item of shown){
+   let b=btn(grid,'',()=>packDetail(item,{input:q.value,query:lastQuery,category:catFilter}),'packTile');b.title=item.title;
    let cover=el('div','poster');b.append(cover);
    cover.innerHTML='<svg viewBox="0 0 64 64"><use href="#cat"/></svg>';
-   let meta=el('div','packMeta');b.append(meta);meta.append(el('b','',item.title),el('small','',(item.installed?'已安装 · ':'')+item.size+' MB · '+item.version));
+   let meta=el('div','packMeta');b.append(meta);meta.append(el('b','',item.title),el('small','',(item.installed?'已安装 · ':'')+item.size+' MB · '+(item.strength||.65)));
+   let badges=el('div','packBadges');meta.append(badges);
+   if(item.category)badges.append(el('em','',item.category));
+   if(item.provider)badges.append(el('em','',providerLabel[item.provider]||item.provider));
    if(item.preview)waiting.push([item,cover])
   }
-  async function load(){while(waiting.length&&grid.isConnected&&ticket===searchRun){
+  async function load(){while(waiting.length&&waiting[0][1].isConnected&&!installedMode&&dialogName==='packs'){
     let [item,cover]=waiting.shift(),src=await call('poster',item.id);
     if(src){let img=el('img');img.src=src;cover.replaceChildren(img)}
   }}
   load();load()
  }
- search(null);q.focus();q.select()
+ async function showInstalled(){
+  installedMode=true;catBar.hidden=true;find.disabled=false;
+  const ticket=++searchRun;
+  grid.replaceChildren();note.textContent=L('正在检查本机增强包…','Checking installed add-ons…');
+  const fresh=await call('init');
+  if(ticket!==searchRun||!grid.isConnected||dialogName!=='packs')return;
+  db=fresh;grid.classList.add('installedList');
+  const entries=Object.entries(db.packMeta||{});
+  note.textContent=entries.length?'本机已安装 '+entries.length+' 个增强包 · 支持直接选用、叠加或联网补触发词':'本机还没有增强包，点「精选」下载或「导入文件」。';
+  for(const [name,info] of entries){
+   const card=el('div','installedCard');grid.append(card);
+   const head=el('div','bar');card.append(head);
+   head.append(el('b','',info.title||name),el('div','grow'));
+   head.append(el('em',info.compatible?'okBadge':'warnBadge',info.compatible?'Anima ✓':(info.architecture||'不兼容')));
+   if(info.needs_clip)head.append(el('em','clipBadge','CLIP'));
+   const sub=el('small','',name+'  ·  '+(info.category||'角色')+'  ·  '+(info.size_mb||'?')+' MB  ·  推荐 '+(info.strength||.65));
+   card.append(sub);
+   if(info.suggested_triggers?.length){
+    const tr=el('div','triggerRow');card.append(tr);
+    for(const w of info.suggested_triggers.slice(0,5))tr.append(el('span','trigChip',w));
+   }
+   const acts=el('div','bar');card.append(acts);
+   if(!canUsePack(name)){
+    acts.append(el('small','',info.reason||L('不支持此增强包，请选择 Anima 格式。','Choose a compatible Anima add-on.')));
+    continue
+   }
+   btn(acts,'选用',()=>acceptPack(name,false,info.strength,info.category,info.keyword),'primary');
+   btn(acts,'叠加',()=>acceptPack(name,true,info.strength,info.category,info.keyword)).disabled=!canStackPack(name);
+   const hashBtn=btn(acts,'查哈希补词',async()=>{
+    hashBtn.disabled=true;hashBtn.textContent='查询中…';
+    try{
+     const res=await call('refresh_pack_hash',name);
+     if(ticket!==searchRun||!hashBtn.isConnected||dialogName!=='packs')return;
+     db.packMeta=res.packMeta;db.keywords=res.keywords;
+     toast(res.found?'已补全官方名称与触发词':'未在 Civitai 查到此哈希（可离线使用）');
+     showInstalled();
+    }catch(e){toast(String(e));hashBtn.disabled=false;hashBtn.textContent='查哈希补词'}
+   },'quiet');
+  }
+ }
+ async function search(query){
+  installedMode=false;catBar.hidden=false;lastQuery=query;lastRows=[];
+  const ticket=++searchRun;note.textContent='正在通过「'+(channels.find(c=>c[0]===activeChannel)?.[1]||activeChannel)+'」查找增强包…';grid.replaceChildren();grid.classList.remove('installedList');find.disabled=true;
+  let res;
+  try{res=await call('library',query,activeChannel)}
+  catch(e){res={error:e.message||String(e)}}
+  if(ticket!==searchRun||!grid.isConnected||dialogName!=='packs')return;
+  find.disabled=false;
+  if(res.error){note.textContent=res.error;return}
+  lastRows=res.rows||[];
+  if(!lastRows.length){note.textContent='没有找到，试试英文短名、切换通道或粘贴作者链接。';return}
+  renderRows(lastRows)
+ }
+ search(previous?.query??null);q.focus();q.select()
 }
-async function acceptPack(name){
- db=await call('init');d.pack=name;d.reference='';d.focus=null;d.trigger=db.keywords[name]?.keyword||'';d.strength=.65;update();packDialog()
+async function acceptPack(name,stack=false,strength=null,category='',keyword=null){
+ db=await call('init');
+ if(!canUsePack(name))return toast(L('此增强包不可用，请检查安装与兼容性。','Unavailable or incompatible add-on.'));
+ if(stack&&!canStackPack(name))return toast(L('已选过此增强包或已选满 3 层。','Already selected or all 3 slots in use.'));
+ const info=db.packMeta?.[name]||{};
+ const entry={name,strength:strength??info.strength??.65,trigger:keyword??info.keyword??db.keywords[name]?.keyword??'',kind:category||info.category||''};
+ if(inChatStudio()){
+  roomLoras=stack?[...roomLoras,entry]:[entry];
+  if(typeof saveChatPrefs==='function')saveChatPrefs();
+  if(typeof updateStyleCapsule==='function')updateStyleCapsule();
+  toast(stack?'已叠加到对话画室':'已应用到对话画室');
+  if(typeof openChatStyle==='function')openChatStyle();else closeModal();
+  return
+ }
+ d.loras=stack?[...d.loras,entry]:[entry];
+ d.reference='';d.focus=null;syncPackFields();update();packDialog()
 }
 function packDetail(item,query){
  let m=modal('增强包详情','pack');let panel=el('div','packDetail');m.append(panel);
  let cover=el('div','poster');panel.append(cover);cover.innerHTML='<svg viewBox="0 0 64 64"><use href="#cat"/></svg>';
  if(item.preview)call('poster',item.id).then(src=>{if(src){let img=el('img');img.src=src;cover.replaceChildren(img)}});
- let body=el('div');panel.append(body);body.append(el('h3','',item.title),el('p','',item.version+'  ·  '+item.size+' MB'),el('small','',item.name));
+ let body=el('div');panel.append(body);body.append(el('h3','',item.title),el('p','',[item.version,item.category,providerLabel[item.provider]||item.provider,item.size+' MB','推荐 '+((item.strength)||.65)].filter(Boolean).join('  ·  ')),el('small','',item.name));
  let value=el('input');value.placeholder='触发词（没有可留空）';value.value=item.words[0]||db.keywords[item.name]?.keyword||'';body.append(value);
  if(item.words.length>1)body.append(chooseSelect(item.words,value.value,t=>value.value=t));
  let note=el('p','','公开包可直接下载。需登录时选择浏览器下载，软件会等待并校验下载目录中的文件。');
  m.append(note);
- let bar=el('div','bar');m.append(bar);
- let use=btn(bar,item.installed?'选用':'下载并选用',()=>start('direct'),'primary');
- btn(bar,'浏览器下载',()=>start('browser'));btn(bar,'选文件',()=>start('file'));btn(bar,'作者页面',()=>call('download',item.id,'source',''));
+ let bar=el('div','bar packActions');m.append(bar);
+ let use=btn(bar,item.installed?'选用':'下载并选用',()=>start('direct',false),'primary');
+ if(canStackPack(item.name))btn(bar,item.installed?'叠加选用':'下载并叠加',()=>start('direct',true));
+ btn(bar,'浏览器下载',()=>start('browser',false));btn(bar,'选文件',()=>start('file',false));btn(bar,'作者页面',()=>call('download',item.id,'source',''));
  let stop=btn(m,'取消等待',()=>call('download_state',true),'quiet');stop.hidden=true;
- let prev=btn(m,'返回列表',()=>{openPacks();if(query){let input=$('inside').querySelector('input');input.value=query;$('inside').querySelector('.primary').click()}},'quiet');
- async function start(mode){
+ let prev=btn(m,'返回列表',()=>openPacks(query),'quiet');
+ async function start(mode,stack){
   if(downloading)return;
   downloading=true;bar.hidden=prev.hidden=true;stop.hidden=false;
   note.textContent=mode==='browser'?'请在作者页面下载此版本，正在等待系统下载目录…':mode==='file'?'请选择对应版本的文件':'正在核对文件并准备下载…';
   let timer=setInterval(async()=>{let n=await call('download_state',false);if(n&&downloading)note.textContent='已下载 '+n+'%'},450);
   try{
    let r=await call('download',item.id,mode,value.value.trim());
-   if(r.error){note.textContent=r.error;if(r.restricted){use.textContent='浏览器下载';use.onclick=()=>start('browser')}return}
-   if(r.name)await acceptPack(r.name)
+   if(r.error){note.textContent=r.error;if(r.restricted){use.textContent='浏览器下载';use.onclick=()=>start('browser',stack)}return}
+   if(r.name)await acceptPack(r.name,stack,r.strength||item.strength,r.category||item.category,r.keyword||value.value.trim())
   }finally{clearInterval(timer);downloading=false;bar.hidden=prev.hidden=false;stop.hidden=true}
  }
 }
@@ -712,7 +919,7 @@ async function directScene(sample=false,translated=null){
   directorUndo=JSON.parse(before);undo=null;
   if(changed){
    d.choices=Object.fromEntries(Object.entries(d.choices).filter(([k])=>['场景','画风'].includes(k)));
-   Object.assign(d,{multi:group,splits:[],cast:group?plan.cast:defaults().cast,interaction,reference:'',focus:null,pack:'',trigger:''});
+   Object.assign(d,{multi:group,splits:[],cast:group?plan.cast:defaults().cast,interaction,reference:'',focus:null,pack:'',trigger:'',loras:[]});
   }
   if(walking?.checked){d.regional=false;d.interaction='并肩散步'}
   Object.assign(d.choices,plan.choices);d.text=plan.text;
@@ -874,6 +1081,11 @@ function showVision(m,v){
  for(const [label,key] of [[L('场景','Scene'),'setting'],[L('服装','Outfit'),'outfit'],[L('动作','Pose'),'action']]){
   box.append(el('p','',label+'  ·  '+v[key]))
  }
+ if(v.left_obs||v.right_obs){
+  box.append(el('p','',L('左侧观察','Left')+'  ·  '+(v.left_obs||'-')+'   /   '+L('右侧观察','Right')+'  ·  '+(v.right_obs||'-')))
+ }
+ if(v.observed_props)box.append(el('p','',L('道具','Props')+'  ·  '+v.observed_props))
+ if(v.repair_patch?.summary)box.append(el('p','',L('闭环修正','Repair')+'  ·  '+v.repair_patch.summary))
  const labels={'人数可能不符':'Check subject count','脚部可能被裁切':'Feet may be cropped','全身构图待确认':'Check full-body framing','请核对挥手动作':'Check wave','请核对蓝色裙装':'Check dress color'};
  const problems=v.problems.map(p=>L(p,labels[p]||'Check setting'));
  box.append(el('b','',problems.join(' / ')||L('已检查项中未发现明显冲突','No obvious mismatch in checked fields')))
@@ -886,16 +1098,50 @@ function visionReport(job){
  }
 }
 
-async function buildDrawing(plan,status,prior,quality){
+async function buildDrawing(plan,status,prior,quality,chatOpts=null){
   const job=defaults();
   job.preset='我的原有预设';
   job.vision=status.vision?(prefs.vision||'off'):'off';
   job.mode=prior?.mode||quality;
   const {checks}=await call('setup',prefs.lang);
+  if(prior?.upgrade){
+    if(prior.upgrade.mode&&checks[prior.upgrade.mode])job.mode=prior.upgrade.mode;
+    if(prior.upgrade.enhance)job.enhance=true;
+    if(prior.upgrade.face&&checks['面部细化'])job.face=true;
+    if(prior.upgrade.hand&&checks['手部修复'])job.hand=true;
+  }
   if(!checks[job.mode])job.mode=checks['快速预览']?'快速预览':'精细插画';
   if(!checks[job.mode]||!checks['文本编码']||!checks['图像解码']){setupGuide();throw Error(L('请先安装生图模型','Install image models first'))}
-  Object.assign(job,{text:plan.text,choices:plan.choices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra});
+  const mergedChoices=Object.assign({},plan.choices);
+  if(chatOpts?.style&&!mergedChoices['画风']&&!(plan.layers&&plan.layers['画风']))mergedChoices['画风']=chatOpts.style;
+  Object.assign(job,{text:plan.text,choices:mergedChoices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra,aspect:plan.aspect||chatOpts?.aspect||'',blueprint:plan.blueprint||null,rescaleCfg:chatOpts?.rescaleCfg!==false});
   if(job.multi)job.cast=plan.cast;
+  const localDb=(typeof db!=='undefined'&&db)?db:{};
+  const stacked=[];
+  if(chatOpts?.loras?.length){
+    for(const item of chatOpts.loras){
+      if(item?.name&&localDb.packs?.includes(item.name)&&localDb.packMeta?.[item.name]?.compatible!==false&&!stacked.some(x=>x.name===item.name)&&stacked.length<3)stacked.push(Object.assign({},item));
+    }
+  }
+  if(!job.multi&&job.choices['角色']){
+    const bind=localDb.bindings?.[localDb.catalog?.['角色']?.[job.choices['角色']]];
+    if(bind&&localDb.packs?.includes(bind.lora)&&localDb.packMeta?.[bind.lora]?.compatible!==false&&!stacked.some(x=>x.name===bind.lora)&&stacked.length<3){
+      stacked.push({name:bind.lora,strength:bind.strength,trigger:bind.trigger||'',kind:'角色'});
+    }
+  }
+  if(stacked.length){
+    job.loras=stacked;job.pack=stacked[0].name;job.strength=stacked[0].strength;job.trigger=stacked[0].trigger||'';
+  }
+  if(checks['面部细化']&&(job.multi||/\bfull[- ]body\b|wide shot|feet in frame/i.test(job.text)||plan.face)){
+    job.face=true;
+  }
+  if(chatOpts?.autoHand&&checks['手部修复']){
+    job.hand=true;
+  }
+  if(plan.enhance||(chatOpts?.enhance&&!prior?.upgrade)){
+    job.enhance=true;
+    if(checks['精细插画'])job.mode='精细插画';
+  }
   job.seed=prior?.seed||String(crypto.getRandomValues(new Uint32Array(1))[0]);
   return job
 }

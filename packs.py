@@ -10,39 +10,80 @@ from catalog import verify
 import webbrowser
 
 PACKS = {
+    "anima-highres-aesthetic-boost.safetensors": (
+        "增强 · 高清美学质感提升", "", "LyliaEngine/anima-highres-aesthetic-boost",
+        "cad5edba32e050e8d654f3bbfe5424dc086d912e", 138662176,
+        "db5b2dcc4e1afa215058b7a85fb9377124c2e9aabd48c25e595af7199207c299",
+        "hf", {"category": "增强", "strength": 0.45}),
+    "anima-aniart.safetensors": (
+        "画风 · 日系水彩手绘 AniArt", "", "SAkizuki/Anima-Aniart",
+        "09f3687270186577aeecc40ad53055c960959230", 64560460,
+        "4e02645cf281d7c2c5e631927c7150889f6a2b0fa49d5b8877da7499c35a2d5f",
+        "hf", {"category": "画风", "strength": 0.65}),
+    "hiroki_style_anima_v1.safetensors": (
+        "画风 · Hiroki 动漫画风（魔搭）", "", "AdaSakur2/Hiroki-Style-LoRA-Anima",
+        "master", 91858048,
+        "9a394aa32aa8519807000da9436aacf898e6fb1c4b45ff69b380ae797fd4cca3",
+        "ms", {"category": "画风", "strength": 0.65}),
+    "meion_style_RE5-000033.safetensors": (
+        "画风 · Meion 柔美二次元（魔搭）", "", "WSYZXMZ/NXMZ_anima_style_lora",
+        "master", 91851424,
+        "9d6b7cd90626557ea98e941a9477aa0d17969bd5d9e628d0e8a0b2a677a3c281",
+        "ms", {"path": "meion_anima/meion_style_RE5-000033.safetensors", "category": "画风", "strength": 0.65}),
     "zzz_style_anima_r16.safetensors": (
         "画风 · 绝区零线条", "zenlesszonezero_style", "wesjos/Anima-ZenlessZoneZero-Lora",
         "f8de86559600b48af889b03bf0c7f79e6daec2d7", 69389512,
-        "0fc196aeb2d364c2cc98ba7df2235572e841d465a46fdb746899896dd2bcff71"),
+        "0fc196aeb2d364c2cc98ba7df2235572e841d465a46fdb746899896dd2bcff71",
+        "hf", {"category": "画风", "strength": 0.65}),
     "genshintcg_anima.safetensors": (
         "画风 · 原神卡牌", "", "wesjos/Anima-Genshin-TCG-Lora",
         "692f09861384e0444ffd12476c7939bddd58395e", 138661712,
-        "bde3e55bdf2ef102fac319ee12111307cb7d9fa5d616e0804c8bdfd8ad945855"),
+        "bde3e55bdf2ef102fac319ee12111307cb7d9fa5d616e0804c8bdfd8ad945855",
+        "hf", {"category": "画风", "strength": 0.65}),
     "BACKGWA-Anima (Release 2).safetensors": (
         "角色 · BackGwa 专用", "backgwa", "BackGwa/Character-LoRA-Anima",
         "5603414c4db7c7685a9a8a62ed186c5961f05d82", 91862448,
-        "22d2e63f62e36a14c8c4f21d2d325d3b23799a95f357fda194c9826c140b97ea"),
+        "22d2e63f62e36a14c8c4f21d2d325d3b23799a95f357fda194c9826c140b97ea",
+        "hf", {"category": "角色", "strength": 0.75}),
 }
 
 
-def featured():
-    return [catalog.Pack(title, name, f"{catalog.HF}/{repo}",
-                         f"{catalog.HF}/{repo}/resolve/{rev}/{quote(name)}", digest, size,
-                         (word,) if word else (), "精选")
-            for name, (title, word, repo, rev, size, digest) in PACKS.items()]
+def featured(channel="cn"):
+    items = []
+    hf_root = catalog.hf_base(channel)
+    hf_provider = "huggingface" if hf_root == catalog.HF else "hf-mirror"
+    for name, entry in PACKS.items():
+        title, word, repo, rev, size, digest = entry[:6]
+        host = entry[6] if len(entry) > 6 else "hf"
+        extra = entry[7] if len(entry) > 7 else {}
+        remote_path = extra.get("path", name)
+        category = extra.get("category", "")
+        strength = float(extra.get("strength", 0.65))
+        if host == "ms":
+            source = f"{catalog.MS}/models/{repo}"
+            url = f"{catalog.MS}/models/{repo}/resolve/{quote(rev, safe='')}/{quote(remote_path)}"
+            provider = "modelscope"
+        else:
+            source = f"{hf_root}/{repo}"
+            url = f"{hf_root}/{repo}/resolve/{rev}/{quote(remote_path)}"
+            provider = hf_provider
+        items.append(catalog.Pack(title, name, source, url, digest, size,
+                                  (word,) if word else (), "精选", "", category, strength, provider))
+    return items
 
 
-def install(folder, name, report):
-    pack = next(item for item in featured() if item.name == name)
+def install(folder, name, report, channel="cn"):
+    pack = next(item for item in featured(channel) if item.name == name)
     catalog.install(folder, pack, report, Event())
 
 
-def lookup(text, aliases):
+def lookup(text, aliases, channel=None):
     query = aliases.get(text.strip(), text.strip())
-    results = catalog.search(query)
+    call_search = (lambda q: catalog.search(q)) if channel is None else (lambda q: catalog.search(q, channel=channel))
+    results = call_search(query)
     if not results and "://" not in query and len(query.split()) > 1:
         query = query.split()[-1]
-        results = catalog.search(query)
+        results = call_search(query)
     return query, results
 
 
@@ -107,7 +148,7 @@ def library(parent, folder, apply, aliases=None, initial=""):
     home.pack(side="left")
     installed = ttk.Button(nav, text="已安装", command=local)
     installed.pack(side="left", padx=5)
-    tk.Label(nav, text="输入角色名搜 Civitai，或粘贴 Civitai / Hugging Face 链接",
+    tk.Label(nav, text="输入角色名搜索魔搭和 HF 镜像，或粘贴作者链接",
              fg="#705f7b", bg="#faf7fc").pack(side="left", padx=5)
     foot = tk.Frame(win, bg="#faf7fc")
     foot.pack(side="bottom", fill="x")
@@ -120,7 +161,7 @@ def library(parent, folder, apply, aliases=None, initial=""):
     triggers.pack(side="left", fill="x", expand=True, padx=8)
     def visit():
         url = source.get()
-        if url.startswith((catalog.CIV+"/models/", catalog.HF+"/")):
+        if url.startswith((catalog.CIV+"/models/", catalog.HF+"/", catalog.HF_MIRROR+"/", catalog.MS+"/models/")):
             webbrowser.open(url)
     original = ttk.Button(words, text="作者页面", command=visit)
     original.pack(side="right")
@@ -312,7 +353,9 @@ def library(parent, folder, apply, aliases=None, initial=""):
         if browser_mode:
             if not pack.url:
                 return
-            landing = pack.source if pack.source.startswith(catalog.CIV+"/") else pack.source+"/blob/"+pack.url.split("/resolve/",1)[-1]
+            landing = pack.source
+            if landing.startswith((catalog.HF+"/", catalog.HF_MIRROR+"/")):
+                landing += "/blob/" + pack.url.split("/resolve/", 1)[-1]
             if not webbrowser.open(landing):
                 status.set("无法启动浏览器，请手动下载后点「选文件」。")
                 return

@@ -56,3 +56,16 @@ class VisionTests(unittest.TestCase):
                     self.assertEqual(draw.call_count,expected)
                     self.assertEqual(check.call_count,0 if mode=='off' else expected)
                     self.assertEqual(len(list(Path(temp).glob('*.png'))),expected)
+
+    def test_confirmed_count_repair_and_generalized_checks(self):
+        self.d['text'] = 'playing piano in a cafe'
+        res = vision.assess(dict(people=2, feet='yes', setting='beach', action='standing', outfit='black coat'), self.d)
+        self.assertIn('请核对场景 · 咖啡馆', res['problems'])
+        self.assertIn('请核对弹钢琴动作', res['problems'])
+        self.assertIsNone(vision.correction(res))
+        with patch('vision.observe', side_effect=[dict(self.fields, people=2), '2']):
+            confirmed = vision.inspect(None, None, self.d)
+        self.assertTrue(confirmed.get('count_confirmed'))
+        fix = vision.correction(confirmed)
+        self.assertIsNotNone(fix)
+        self.assertIn('solo', fix[0])

@@ -84,3 +84,33 @@ body:not(.chatting) #rail{background:#fff9fc}
 .emptyChat #composeArea{margin-bottom:9vh;width:min(calc(100% - 68px),760px)}
 .emptyChat .painter{width:clamp(235px,37vh,360px)}
 #enterTip{padding-left:6px}
+#styleCapsule{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;font-size:12px;border-radius:999px;background:#f7f2f8;color:#735c7b;border:1px solid #eadfe9;white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis}
+#styleCapsule:hover{background:#ffebf1;color:#a73a62;border-color:#f4cbd8}
+#styleCapsule.active{background:linear-gradient(110deg,#ffebf1,#f2ecff);color:#9f3460;border-color:#e9b7cb;font-weight:600}
+#styleCapsule i svg{width:14px;height:14px}
+#styleCapsule span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#paintNow{flex:none}
+.styleChips{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 14px}
+.styleChips button{padding:6px 12px;border-radius:999px;font-size:12px;background:#f7f3f9;color:#665070;border:1px solid #eae0ee}
+.styleChips button.on{background:linear-gradient(110deg,#e45c86,#b65486);color:white;border-color:transparent;font-weight:600}
+.loraSlot{background:#fff8fb;border:1px solid #f0dde6;border-radius:14px;padding:10px 12px;margin:8px 0;display:grid;gap:7px}
+.loraWarn{background:#fff4e2;color:#9b5f19;border:1px solid #f6dcad;border-radius:12px;padding:8px 12px;font-size:12px;margin:8px 0}
+.triggerRow{display:flex;flex-wrap:wrap;gap:5px}
+.triggerRow button{font-size:11px;padding:3px 8px;border-radius:999px;background:#f2eaf7;color:#6e4b84}
+.packBadges{display:flex;gap:4px;flex-wrap:wrap;margin-top:2px}
+.packBadges em{font-style:normal;font-size:10px;padding:1px 6px;border-radius:999px;background:#f4ebf8;color:#744d89}
+.channelTabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.channelTabs button{font-size:12px;padding:5px 11px;border-radius:999px;background:#f5f0f7;color:#6e5a78}
+.channelTabs button.on{background:#c84f78;color:white;font-weight:600}
+.turnProgRow{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}
+.turnProgress{flex:1;height:6px;min-width:140px;max-width:340px;background:#f3e7f0;border-radius:999px;overflow:hidden}
+.turnProgressFill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#ea638e,#9d73dc);transition:width .25s ease}
+.wipeCompare{position:relative;width:100%;height:56vh;background:#26202a;border-radius:16px;overflow:hidden;cursor:ew-resize;margin:10px 0 8px;touch-action:none;user-select:none}
+.wipeCompare .wipeBase,.wipeCompare .wipeOverlay img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.wipeCompare .wipeOverlay{position:absolute;inset:0;overflow:hidden}
+.wipeLine{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 8px #0006;transform:translateX(-1px);pointer-events:none}
+.wipeLine:after{content:"‹ ›";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:#fff;color:#c84f78;font:700 14px/34px "Segoe UI",sans-serif;text-align:center;box-shadow:0 3px 10px #0004;white-space:pre}
+.wipeTag{position:absolute;top:12px;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#ffffffdc;color:#5c3d59;pointer-events:none}
+.wipeTag.left{left:12px}.wipeTag.right{right:12px}
+#dialog:has(.wipeCompare){width:min(1060px,93vw)}
+@media(max-height:760px){.wipeCompare{height:50vh}}

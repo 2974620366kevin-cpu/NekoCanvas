@@ -12,31 +12,55 @@ def layout_edges(count, splits=None):
     return [x/100 for x in edges]
 
 
-def regional_guidance(graph, prompts, second=False, splits=None):
+def regional_guidance(graph, prompts, second=False, splits=None, strength=0.38, end=1.0):
     # Keep the complete scene as the main condition across the whole canvas.
     positive = ["4", 0]
+    clip_src = graph.get("4", {}).get("inputs", {}).get("clip", ["2", 0])
     count = len(prompts)
     size = graph["12" if second else "6"]["inputs"]
     boundaries = [round(size["width"]*x/16)*16 for x in layout_edges(count,splits)]
     for index, prompt in enumerate(prompts):
         encode, area, combine = (str((50 if second else 20) + 3 * index + offset) for offset in range(3))
-        graph[encode] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": prompt}}
+        graph[encode] = {"class_type": "CLIPTextEncode", "inputs": {"clip": clip_src, "text": prompt}}
         graph[area] = {"class_type": "ConditioningSetArea", "inputs": {
             "conditioning": [encode, 0], "width": boundaries[index+1]-boundaries[index], "height": size["height"],
-            "x": boundaries[index], "y": 0, "strength": 0.38,
+            "x": boundaries[index], "y": 0, "strength": float(strength),
         }}
+        cond2 = [area, 0]
+        if not second and float(end) < 1.0:
+            timer = str(80 + index)
+            graph[timer] = {"class_type": "ConditioningSetTimestepRange", "inputs": {
+                "conditioning": [area, 0], "start": 0.0, "end": max(0.3, min(1.0, float(end))),
+            }}
+            cond2 = [timer, 0]
         graph[combine] = {"class_type": "ConditioningCombine", "inputs": {
-            "conditioning_1": positive, "conditioning_2": [area, 0],
+            "conditioning_1": positive, "conditioning_2": cond2,
         }}
         positive = [combine, 0]
     graph["13" if second else "7"]["inputs"]["positive"] = positive
+
+
+def structural_anchor(graph, anchor_prompt, end=0.45):
+    """Inject a concise Qwen structural anchor during early denoising steps (0.0 -> end)."""
+    text = (anchor_prompt or "").strip()
+    if not text:
+        return
+    clip_src = graph.get("4", {}).get("inputs", {}).get("clip", ["2", 0])
+    graph["70"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": clip_src, "text": text}}
+    graph["71"] = {"class_type": "ConditioningSetTimestepRange", "inputs": {
+        "conditioning": ["70", 0], "start": 0.0, "end": max(0.2, min(0.85, float(end))),
+    }}
+    graph["72"] = {"class_type": "ConditioningCombine", "inputs": {
+        "conditioning_1": graph["7"]["inputs"]["positive"], "conditioning_2": ["71", 0],
+    }}
+    graph["7"]["inputs"]["positive"] = ["72", 0]
 
 
 def refine(graph,splits=None):
     size = graph["6"]["inputs"]
     graph["12"] = {"class_type": "LatentUpscale", "inputs": {
         "samples": ["7", 0], "upscale_method": "bislerp", "crop": "disabled",
-        "width": size["width"] * 4 // 3, "height": size["height"] * 4 // 3,
+        "width": round(size["width"] * 4 / 3 / 16) * 16, "height": round(size["height"] * 4 / 3 / 16) * 16,
     }}
     graph["13"] = {"class_type": "KSampler", "inputs": {
         **graph["7"]["inputs"], "latent_image": ["12", 0],

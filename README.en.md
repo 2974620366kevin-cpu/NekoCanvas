@@ -14,6 +14,24 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 ![NekoCanvas 2.3](docs/studio23.png)
 
+### 2.6 · Change one part of a drawing
+
+| Try this in chat | What happens |
+| --- | --- |
+| 左边祥子穿白毛衣捧着咖啡，右边爱音穿绿外套看书，两人在窗边咖啡馆，半身 | Track Sakiko’s white sweater and coffee separately from Anon’s green jacket and book. |
+| 右边改成挥手，其他不变 | Repaint the person on the right waving and save a new image. |
+| 让左边的祥子闭眼，右边不变 | Close Sakiko’s eyes while retaining the previous edit on the right. |
+| 把背景换成图书馆 | Redraw the scene in a library using the updated descriptions. The composition may change. |
+
+The first local edit offers to download about 24 MB of face and hand detectors and install ONNX Runtime if necessary. Images stay on this device. Specify one person at a time. Overlap or unclear faces can prevent detection. Pixels outside the mask stay unchanged. Hair, expressions and nearby objects inside the mask can change. Drag the comparison slider to inspect the result.
+
+- **Styles and add-ons**　Pick a built-in style or stack up to three LoRAs. Import reads trigger words offline and screens for known incompatible architectures. Check the author's compatibility notes. Explicit metadata lookup sends the file's SHA-256 digest to Civitai.
+- **Downloads**　The library offers ModelScope, HF Mirror and international sources. Local Qwen weights can use a mirror or Hugging Face. Fine mode enables RescaleCFG by default. You can turn it off in chat preferences.
+
+### 2.5 · Keep track of who is doing what
+
+Local Qwen separates scene and interaction details from each character's outfit and actions. After installing the optional local vision component, type “开启看图自动修正” to check headcount, cropping, placement, color and props. A detected mismatch can trigger one additional render. The first result is kept. Reviews can be wrong. Type “关闭看图检查” to turn reviews off.
+
 ### 2.4 · Pick up an earlier drawing
 
 Images are numbered. Try “用第一张，背景换成海边” to revise image 1 and compare the result with its source. Type “start over, a village in the rain” for a fresh idea. Search the sidebar for any message you wrote.
@@ -101,9 +119,11 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 2.4.0 · Meet your studio cat
+## 2.6.0 · Domestic mirrors & light styles
 
-Download **NekoCanvas-v2.4.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+**For the 2.6 source on this page**, choose **Download source**, extract the archive and run **Start-NekoCanvas.bat**. The setup wizard can install the runtime and models.
+
+**For stable builds**, use the version listed under **Download stable**. Extract the entire package (for example **NekoCanvas-v2.6.0.zip**) and run **NekoCanvas.exe** or **Start-NekoCanvas.bat**. The unsigned launcher needs its accompanying files. You can create a desktop shortcut in Settings.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

@@ -63,6 +63,23 @@ def local_packs():
                   if p.name!=a.REFERENCE_ADAPTER and not p.is_symlink())
 
 
+def validate_packs(names):
+    """Check the files actually selected, including old drafts and bindings."""
+    import catalog
+    names=set(names)
+    if not names:
+        return
+    if not names.issubset(local_packs()):
+        raise ValueError('请重新选择已安装的增强包')
+    for name in sorted(names):
+        try:
+            info=catalog.inspect_lora(LORAS/name)
+        except Exception as exc:
+            raise ValueError(f'无法读取增强包 {name}，请检查文件是否完整。') from exc
+        if not info['compatible']:
+            raise ValueError(f"{name} · {info['reason']}")
+
+
 def prepare(d):
     cast = []
     if d['multi']:
@@ -88,8 +105,15 @@ def prepare(d):
         raise ValueError('种子应为 0 到 18446744073709551615 之间的整数')
     if d['count'] not in range(1,9):
         raise ValueError('每组可生成 1 至 8 张')
-    if d['pack'] and d['pack'] not in local_packs():
-        raise ValueError('请重新选择已安装的增强包')
+    names=[d['pack']] if d['pack'] else []
+    if d.get('loras'):
+        if len(d['loras']) > 3:
+            raise ValueError('最多同时叠加 3 个增强包')
+        for item in d['loras']:
+            if not isinstance(item, dict) or not isinstance(item.get('name'),str) or not item['name']:
+                raise ValueError('请重新选择已安装的增强包')
+            names.append(item['name'])
+    validate_packs(names)
     return prompt,fragments,cast
 
 
@@ -184,12 +208,90 @@ class Desktop(PackLibrary):
         except (ValueError,OSError):
             custom={}
         merge_cards(custom)
+        prefs=studio.read_json(PREFS,{})
         return dict(aliases={name:[series,*aliases] for name,series,aliases,_ in a.CHARACTERS},
-                    profiles={name:traits for name,_,_,traits in a.CHARACTERS},samples=list(SAMPLES),cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=studio.read_json(PREFS,{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), keywords=catalog.saved(),
+                    profiles={name:traits for name,_,_,traits in a.CHARACTERS},samples=list(SAMPLES),cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=prefs,chatPrefs=prefs.get('chat',{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), packMeta=self.inspect_installed(), channel=self._channel(), keywords=catalog.saved(),
                     bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
                     fast=(a.INSTALL/'models'/'diffusion_models'/a.FAST_MODEL).is_file(),
                     fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
                     interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
+
+    def save_chat_prefs(self, data):
+        if not isinstance(data, dict):
+            raise ValueError('Invalid chat preferences')
+        style = str(data.get('style') or '')
+        if style and style not in CAT['画风']:
+            style = ''
+        quality = str(data.get('quality') or '快速预览')
+        if quality not in ('快速预览', '精细插画', '高清细化'):
+            quality = '快速预览'
+        aspect = str(data.get('aspect') or '')
+        if aspect not in ('', 'portrait', 'landscape', 'wide', 'square', 'tall'):
+            aspect = ''
+        installed = set(local_packs())
+        clean_loras = []
+        for item in (data.get('loras') or [])[:3]:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get('name') or '')
+            if not name or name not in installed:
+                continue
+            try:
+                strength = max(0.0, min(1.5, float(item.get('strength', 0.65))))
+            except (TypeError, ValueError):
+                strength = 0.65
+            clean_loras.append(dict(
+                name=name,
+                strength=round(strength, 2),
+                trigger=str(item.get('trigger') or '').strip()[:120],
+                kind=str(item.get('kind') or '')[:16],
+            ))
+        cleaned = dict(
+            style=style,
+            loras=clean_loras,
+            rescaleCfg=bool(data.get('rescaleCfg', True)),
+            autoHand=bool(data.get('autoHand', False)),
+            quality=quality,
+            aspect=aspect,
+        )
+        with self._lock:
+            prefs = studio.read_json(PREFS, {})
+            prefs['chat'] = cleaned
+            studio.write_json(PREFS, prefs)
+        return cleaned
+
+    def lora_folder(self):
+        LORAS.mkdir(parents=True, exist_ok=True)
+        os.startfile(LORAS)
+        return True
+
+    def refresh_pack_hash(self, name):
+        import catalog
+        if not name or name not in local_packs():
+            raise ValueError('找不到此增强包')
+        target = LORAS / name
+        digest = catalog.file_sha256(target)
+        hit = catalog.lookup_by_hash(digest)
+        if hit:
+            info = catalog.inspect_lora(target)
+            words = hit.get('words') or info.get('suggested_triggers') or []
+            keyword = words[0] if words else ''
+            pack = catalog.Pack(
+                hit.get('title') or info.get('title') or target.stem,
+                name,
+                hit.get('source') or '',
+                '',
+                digest,
+                target.stat().st_size,
+                tuple(words),
+                '本机',
+                hit.get('preview') or '',
+                info.get('category') or '角色',
+                info.get('strength') or 0.65,
+                'civitai',
+            )
+            catalog.remember(pack, keyword, pack.category, pack.strength, info.get('needs_clip', False))
+        return dict(found=bool(hit), packMeta=self.inspect_installed(), keywords=catalog.saved())
 
     def chat_history(self):
         with self._lock:
@@ -275,7 +377,17 @@ class Desktop(PackLibrary):
                 continue
         return results
 
-    def imagine(self, brief, prior=None):
+    def imagine(self, brief, prior=None, image_name=None):
+        if prior and image_name is not None:
+            import pose_edit
+            try:
+                edit=pose_edit.intent(brief,prior,has_source=bool(image_name))
+                if edit:
+                    gallery_file(image_name)
+                    plan=pose_edit.revised_plan(prior,edit,CAT,a.CHARACTERS)
+                    return dict(plan,localEdit=dict(edit,source=image_name))
+            except (ValueError,FileNotFoundError) as exc:
+                return dict(error=str(exc),localOnly=True)
         import local_writer as writer
         folder=a.INSTALL/'NekoCanvas-AI'
         size=next((n for n in ('2','0.8') if writer.installed(folder,n)),None)
@@ -298,6 +410,18 @@ class Desktop(PackLibrary):
             prefs['vision']=mode
             studio.write_json(PREFS,prefs)
         return True
+
+    def install_detectors(self):
+        import setup_detailer
+        if not setup_detailer.LOCK.acquire(False):
+            return dict(error='定位组件正在安装，请稍后再试。')
+        try:
+            setup_detailer.ensure_runtime()
+            return dict(ready=True)
+        except Exception as exc:
+            return dict(error='定位组件安装未完成，原图未改。'+str(exc))
+        finally:
+            setup_detailer.LOCK.release()
 
     def install_vision(self):
         import vision
@@ -345,13 +469,17 @@ class Desktop(PackLibrary):
     def preview_prompt(self, d):
         try:
             text, fragments, cast = prepare(d)
+            active_loras = a._normalize_loras(d.get('loras'), d.get('pack', ''), d.get('strength', 0.65), d.get('trigger', ''))
+            merged_trigger = a._merge_unique_terms(*(x['trigger'] for x in active_loras if x['trigger']))
+            style_active = a._style_lora_active(active_loras) or a._has_artist_tag(text)
             pos, neg, regions = a.compile_prompt(
                 text, lambda _: None, d['mode'], preset=d['preset'], cast=cast,
                 interaction=d['interaction'], regional=d['regional'],
                 repairs=d['face'] or d['hand'], selected_role=fragments.get('角色'),
                 reference=self._ref.get(d.get('reference')) if not cast else None,
                 reference_mode=a.REFERENCE_MODES[d['refMode']], compiled=d.get('compiled', False),
-                extra_negative=d.get('negativeExtra',''),trigger=d['trigger'] if d['pack'] else '')
+                extra_negative=d.get('negativeExtra',''), trigger=merged_trigger,
+                style_active=style_active)
             return dict(positive=pos, negative=neg, regions=regions or [])
         except Exception as exc:
             return dict(error=str(exc))
@@ -395,8 +523,7 @@ class Desktop(PackLibrary):
         tag=CAT['角色'][key]
         bindings=studio.read_json(a.BINDINGS,{})
         if name:
-            if name not in local_packs():
-                raise ValueError("找不到此增强包")
+            validate_packs([name])
             bindings[tag]=dict(lora=name,strength=amount,trigger=word)
         else:
             bindings.pop(tag,None)
@@ -485,7 +612,7 @@ class Desktop(PackLibrary):
         elif kind=='crop':
             if not self._ref.get(name):
                 raise ValueError('请选择参考图')
-        elif kind!='packs':
+        elif kind not in ('packs', 'packs_folder'):
             raise ValueError('未知工具')
         with TemporaryDirectory() as tmp:
             result=Path(tmp)/'result.json'
@@ -527,7 +654,7 @@ class Desktop(PackLibrary):
             ref=self._ref.get(d.get('reference')) if not cast else None
             if d.get('reference') and not cast and (not ref or not ref.exists()):
                 raise ValueError('参考图已移动，请重新选择')
-            if ref and d['pack']:
+            if ref and (d['pack'] or d.get('loras')):
                 raise ValueError('参考图和全图增强包请保留一个')
             if not d.get('seed'):
                 d['seed']=str(random.randrange(2**48))
@@ -557,36 +684,53 @@ class Desktop(PackLibrary):
                 job.update(message=message,step=int(step[1])*100/int(step[2]) if step else 0)
         try:
             settings=dict(splits=d.get('splits',[]) if cast else [],mode=d['mode'],preset=d['preset'],regional=d['regional'],enhance=d['enhance'],
-                          face=d['face'],hand=d['hand'],export=d['export'],lora=d['pack'] or '关闭',
+                          face=d['face'],hand=d['hand'],export=d['export'],aspect=d.get('aspect',''),lora=d['pack'] or '关闭',
+                          loras=d.get('loras') or [],rescaleCfg=d.get('rescaleCfg',True),
                           strength=d['strength'],trigger=d['trigger'],ref_mode=d['refMode'],fidelity=d['fidelity'])
             bindings=studio.read_json(a.BINDINGS,{})
-            repairs=[k for k in ('face','hand') if d[k]]
+            edit=d.get('localEdit')
+            if edit:
+                settings.update(face=False,hand=False,enhance=False,rescaleCfg=False)
+            repairs=[k for k in ('face','hand') if settings[k]]
             if any(not (ROOT/'detectors'/f'{k}.onnx').is_file() for k in repairs):
                 raise ValueError('请先安装细化检测模型，或取消对应选项')
-            faces=[bindings.get(person[0]) for person in cast] if d['face'] else []
+            faces=[bindings.get(person[0]) for person in cast] if settings['face'] else []
+            validate_packs(b['lora'] for b in faces if b)
             import vision
-            checking=d.get('vision') in ('check','repair') and d['count']==1
+            checking=not edit and d.get('vision') in ('check','repair') and d['count']==1
             message='已保存'
+            # Ordinary batches and legacy framing/count retries use a new seed.
+            # A targeted repair can retain the original composition.
+            advance_seed=True
             for i in range(2 if checking else d['count']):
                 if i and job.get('stop'):
                     break
                 job['position']=1 if checking else i+1
-                seed=(int(d['seed'])+(0 if checking else i))%2**64
+                seed=(int(d['seed'])+(i if advance_seed else 0))%2**64
                 recipe=dict(negativeExtra=d.get('negativeExtra',''),prompt=prompt,fragments=fragments,seed=seed,choices=d['choices'],settings=settings,
                             multi=bool(cast),cast=d['cast'] if cast else [],interaction=d['interaction'],
                             reference=str(ref or ''),focus=d.get('focus'),compiled=d.get('compiled',False),
+                            blueprint=d.get('blueprint'),
                             face_bindings={p[0]:b for p,b in zip(cast,faces)},description=d['text'])
-                result=a.generate(prompt,report,d['mode'],seed=seed,cast=cast,interaction=d['interaction'],
-                    selected_role=fragments.get('角色'),preset=d['preset'],regional=d['regional'],splits=settings['splits'],enhance=d['enhance'],repairs=repairs,
-                    reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
-                    fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
-                    extra_negative=d.get('negativeExtra',''),trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
-                    on_prompt=lambda pos,neg:recipe.update(positive=pos,negative=neg),
-                    on_original=lambda p:recipe.update(original=p.name))
+                if edit:
+                    import pose_edit
+                    result=pose_edit.run(gallery_file(edit['source']),edit,d['mode'],seed,report,recipe,a.generate)
+                else:
+                    result=a.generate(prompt,report,d['mode'],seed=seed,cast=cast,interaction=d['interaction'],
+                        selected_role=fragments.get('角色'),preset=d['preset'],regional=d['regional'],splits=settings['splits'],enhance=d['enhance'],repairs=repairs,
+                        reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
+                        fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
+                        loras=d.get('loras') or (),rescale_cfg=d.get('rescaleCfg',True),
+                        extra_negative=d.get('negativeExtra',''),trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
+                        aspect=d.get('aspect',''),blueprint=d.get('blueprint'),
+                        on_prompt=lambda pos,neg:recipe.update(positive=pos,negative=neg),
+                        on_original=lambda p:recipe.update(original=p.name))
                 recipe['image_stamp']=result.stat().st_mtime_ns
                 studio.write_json(studio.recipe_path(result),recipe)
-                job['image']=result.name
-                self._output=dict(id=job['id'],index=i,name=result.name)
+                # Publish the pair together. Keep uint64 seeds lossless across WebView.
+                with self._lock:
+                    job.update(image=result.name,seed=str(seed))
+                    self._output=dict(id=job['id'],index=i,name=result.name)
                 if checking:
                     try:
                         report('猫猫正在看图 · 人数、构图与场景')
@@ -595,18 +739,37 @@ class Desktop(PackLibrary):
                         if result.is_file() and result.stat().st_mtime_ns==recipe['image_stamp']:
                             studio.write_json(studio.recipe_path(result),recipe)
                         job['vision']=review
+                        repair_patch=review.get('repair_patch')
                         fix=vision.correction(review)
-                        if fix and not i and d['vision']=='repair' and not job.get('stop') and result.is_file():
+                        if (repair_patch or fix) and not i and d['vision']=='repair' and not job.get('stop') and result.is_file():
                             job['first']=result.name
-                            if cast and d['interaction']=='各自动作' and re.search(r'walk(?:ing)? (?:together|side by side)',d['text'],re.I):
+                            if repair_patch and d.get('blueprint'):
+                                advance_seed=repair_patch.get('bump_seed',True)
+                                bp=dict(d['blueprint'])
+                                bp['anchor']=', '.join(filter(None,[repair_patch.get('anchor_boost'),bp.get('anchor','')]))
+                                bp['anchor_end']=repair_patch.get('anchor_end',0.58)
+                                bp['region_strength']=repair_patch.get('region_strength',bp.get('region_strength',0.38))
+                                cues=repair_patch.get('regional_cues',{})
+                                if cues and len(bp.get('region_prompts',[]))==2:
+                                    bp['region_prompts']=[', '.join(filter(None,[cues.get(side),description]))
+                                        for side,description in zip(('left','right'),bp['region_prompts'])]
+                                next_regional=d['regional'] if repair_patch.get('regional') is None else bool(repair_patch['regional'])
+                                d=dict(d,blueprint=bp,regional=next_regional,
+                                       negativeExtra=', '.join(filter(None,[d.get('negativeExtra'),repair_patch.get('negative_add')])))
+                                report('已保留原图 · '+repair_patch.get('summary','闭环修正重试'))
+                            elif review.get('count_confirmed') and review.get('expected',0)!=review.get('people'):
+                                d=dict(d,text=fix[0]+d['text'],negativeExtra=', '.join(filter(None,[d.get('negativeExtra'),fix[1]])),regional=bool(cast and review['expected']>=2))
+                                report('已保留原图 · 补画修正人数')
+                            elif cast and d['interaction']=='各自动作' and re.search(r'walk(?:ing)? (?:together|side by side)',d['text'],re.I):
                                 # The walking preset already supplies the framing tags.
                                 caption=re.sub(r'^full body, feet in frame[.]\s*','',d['text'],flags=re.I)
                                 d=dict(d,text=caption,interaction='并肩散步',regional=False)
+                                report('已保留原图 · 补画全身构图')
                             else:
                                 d=dict(d,text=fix[0]+d['text'],negativeExtra=', '.join(filter(None,[d.get('negativeExtra'),fix[1]])),regional=False)
+                                report('已保留原图 · 补画全身构图')
                             prompt,fragments,cast=prepare(d)
-                            settings=dict(settings,regional=False)
-                            report('已保留原图 · 补画全身构图')
+                            settings=dict(settings,regional=d['regional'])
                             continue
                         message='已保留两版' if i else '已保存'
                         if review['problems']:
@@ -633,7 +796,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v2.4.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v2.6.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:
