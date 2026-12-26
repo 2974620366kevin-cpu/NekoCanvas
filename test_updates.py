@@ -7,20 +7,20 @@ class ReleaseTests(unittest.TestCase):
     def test_versions(self):
         self.assertFalse(updates.inspect_release(dict(tag_name='v1.4.0')))
         if not updates.PREVIEW:
-            self.assertFalse(updates.inspect_release(dict(tag_name='v2.3.0')))
+            self.assertFalse(updates.inspect_release(dict(tag_name='v2.4.0')))
         for tag in ('v1.3.0', 'v1.2.0'):
             self.assertFalse(updates.inspect_release(dict(tag_name=tag)))
         with self.assertRaises(ValueError):
-            updates.inspect_release(dict(tag_name='v2.3.0', prerelease=True))
+            updates.inspect_release(dict(tag_name='v2.4.0', prerelease=True))
         with self.assertRaises(ValueError):
             updates.inspect_release(dict(tag_name='../file'))
         self.assertEqual(updates.inspect_release(dict(tag_name='v2.10.0')), {'tag':'v2.10.0'})
 
     def test_download_requires_exact_asset(self):
-        name = 'NekoCanvas-v2.3.1.zip'
-        asset = dict(browser_download_url=updates.BASE+'/download/v2.3.1/'+name,
+        name = 'NekoCanvas-v2.4.1.zip'
+        asset = dict(browser_download_url=updates.BASE+'/download/v2.4.1/'+name,
                      size=300, digest='sha256:'+'b'*64)
-        data = dict(tag_name='v2.3.1', assets=[asset])
+        data = dict(tag_name='v2.4.1', assets=[asset])
         self.assertEqual(updates.inspect_release(data)['name'],name)
         for k,v in [('size',0),('digest',None),('browser_download_url','https://example.org')]:
             data['assets']=[dict(asset,**{k:v})]
@@ -28,14 +28,14 @@ class ReleaseTests(unittest.TestCase):
 
     @patch('updates.requests.get')
     def test_rate_limit(self,get):
-        page=MagicMock(url=updates.BASE+'/tag/v2.3.1')
+        page=MagicMock(url=updates.BASE+'/tag/v2.4.1')
         get.side_effect=[MagicMock(status_code=403),page]
-        self.assertEqual(updates.latest(),{'tag':'v2.3.1'})
+        self.assertEqual(updates.latest(),{'tag':'v2.4.1'})
 
-    @patch('updates.latest',return_value={'tag':'v2.3.1'})
+    @patch('updates.latest',return_value={'tag':'v2.4.1'})
     def test_no_unverified_download(self,get):
         with self.assertRaises(ValueError):
-            updates.download('v2.3.1','.')
+            updates.download('v2.4.1','.')
 
     def test_stable_version_metadata(self):
         from pathlib import Path

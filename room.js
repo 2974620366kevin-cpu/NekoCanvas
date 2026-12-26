@@ -41,6 +41,7 @@ function persistRoom(){
 function roomLanguage(){
  for(const [key,zh,en] of [['fresh','新对话','New chat'],['roomAlbum','我的图库','Gallery'],['roomStars','我的收藏','Favorites'],['roomSettings','设置与帮助','Settings']])$(key).querySelector('span').textContent=L(zh,en);
  $('simpleMode').lastChild.textContent=L('对话画室','Chat studio');$('expertMode').lastChild.textContent=L('高级模式','Advanced');
+ $('findThread').placeholder=L('搜索对话','Search chats');$('findThread').setAttribute('aria-label',$('findThread').placeholder);
  $('pastLabel').textContent=L('最近对话','Recent chats');$('tipTitle').textContent=L('小猫贴士','Studio tip');
  $('tipBody').textContent=L('想换衣服或背景？画好后接着说就行。','Ask for a new outfit or background after drawing.');
  $('enterTip').textContent=L('Enter 发送　Shift + Enter 换行','Enter to send · Shift + Enter for a new line');
@@ -53,7 +54,7 @@ async function initRoom(){
  roomStarted=true;newRoom();roomLanguage()
 }
 function newRoom(){
- switchThread({turns:[]})
+ $('findThread').value='';switchThread({turns:[]})
 }
 function switchThread(t){
  if(roomActive)roomActive.draft=$('wish').value;
@@ -61,15 +62,20 @@ function switchThread(t){
 }
 function threadList(){
  const list=$('threads');list.replaceChildren();
+ const search=$('findThread');search.hidden=!threads.length;
+ const query=search.value.trim().toLowerCase();
  if(!threads.length)list.append(el('div','noChats',L('第一幅画，就从这里开始。','Your conversations will appear here.')));
  for(const t of threads){
+  const match=t.turns.find(r=>r.brief.toLowerCase().includes(query));
+  if(!match)continue;
   let item=el('div','thread'+(t===roomActive?' active':''));list.append(item);
-  const title=t.turns[0].brief;
+  const title=match.brief;
   const entry=btn(item,'',()=>switchThread(t),'','chat');entry.title=title;entry.append(el('span','',title));
   const remove=btn(item,'',()=>ask(L('删除这段对话？','Delete this chat?'),L('图库里的图片会保留。','Images stay in your gallery.'),()=>{
    if(t.busy)return;threads=threads.filter(x=>x!==t);persistRoom();if(t===roomActive)newRoom();else threadList()
   }),'','trash');remove.disabled=!!t.busy;remove.title=L('删除对话','Delete chat')
  }
+ if(!list.childElementCount)list.append(el('div','noChats',L('没找到相关对话','No matches')));
 }
 function populateStart(area){
  const hero=el('div','roomIntro');hero.innerHTML=artist;
@@ -90,6 +96,7 @@ function showRoom(scroll=true){
  threadList();composeRoom();
  const area=$('letters'),offset=area.scrollTop;release(area);
  if(!roomActive.turns.length)return populateStart(area);
+ const versions=[];
  for(const r of roomActive.turns){
   const group=el('div','turn');area.append(group);
   group.append(el('div','request',r.brief));
@@ -99,6 +106,12 @@ function showRoom(scroll=true){
   if(r.reply){status.textContent=r.reply;continue}
   status.textContent=r.error||r.progress||(liveImage(r.image)?L('画好啦，看看这张。','Here’s your illustration.'):L('图片已从图库移除','Image no longer in the gallery'));
   if(r.error){btn(content,L('重新填入','Edit and retry'),()=>{$('wish').value=r.brief;$('wish').focus()},'pill');continue}
+  const parent=versions[r.base];
+  if(r.image){
+   versions.push(r);
+   const n=versions.length;
+   status.textContent=L('第 '+n+' 张','Image '+n)+(parent?L(' · 基于第 '+(r.base+1)+' 张',' · From image '+(r.base+1)):'')+(liveImage(r.image)?'':' · '+status.textContent)
+  }
   if(liveImage(r.image)){
    const frames=el('div','outputs');content.append(frames);
    for(const name of [r.first,r.image].filter(liveImage)){
@@ -108,7 +121,7 @@ function showRoom(scroll=true){
    const buttons=el('div','roomActions');content.append(buttons);
    btn(buttons,L('收藏','Favorite'),async()=>{await favorite(r.image);showRoom(false)},favs.includes(r.image)?'liked':'','heart');
    btn(buttons,L('提示词','Prompts'),()=>roomPrompt(r),'','info');
-   const preceding=roomActive.turns.slice(0,roomActive.turns.indexOf(r)).findLast(x=>liveImage(x.image));
+   const preceding=liveImage(parent?.image)?parent:r.base!=null?null:roomActive.turns.slice(0,roomActive.turns.indexOf(r)).findLast(x=>liveImage(x.image));
    if(preceding)btn(buttons,L('前后对比','Compare'),()=>compareTurns(preceding,r),'','compare');
    btn(buttons,L('再画一张','Another version'),()=>sendWish(false,r),'','reset').disabled=!!roomActive.busy;
    btn(buttons,L('高级精修','Advanced'),async()=>{expert();await selectArt(r.image);if(current===r.image)restore()},'','sliders');
@@ -155,23 +168,33 @@ function readTurn(t,brief){
  const history=t.turns.filter(r=>r.plan&&!r.error);
  const last=t.turns.at(-1);
  let prior=history.at(-1),text=brief.trim();
- const which=text.match(/^(?:请|还是|回到|用|按|基于|照着|在|从|改|我要|再用|以)*(第一|最初|原来|上上一?|上一?|第\d+|第[二三四五六七八九十])(?:的)?(?:张|幅|版|次)(?:图|画)?(?:的基础上|为基础|为准)?[，,。 ]*/);
+ if(/^(?:先|这次)?(?:算了|不画了|别画了|不用改了|不改了|取消|取消修改|先不画|先不改|never mind|cancel)[吧啦。！! ]*$/i.test(text))
+  return {reply:L('好，先不改。','Okay, no changes.')};
+ const fresh=text.match(/^(?:重新开始|换个主题|另画一张|从头开始|新主题|start over|new subject)[，,。:： ]*/i);
+ if(fresh){
+  text=text.slice(fresh[0].length).trim();
+  return text?{text,base:-1}:{reply:L('好，这次想画什么？','What should I draw from scratch?'),base:-1}
+ }
+ const which=text.match(/^(?:请|还是|回到|用|按|基于|照着|在|从|改|我要|再用|以|帮我|把|切回|选择|选)*(最初|原来|上上一?|上一?|第\d+|第(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]))(?:的)?(?:张|幅|版|次)(?:图|画)?(?:的基础上|为基础|为准)?[，,。 ]*/);
  if(which&&!/^上(?:一)?(?:张|版|次)(?:图)?(?:不对|错了|画错了|还是|没)/.test(text)){
   const key=which[1];
+  const num=key.slice(1),digits='零一二三四五六七八九';
+  const [tens,ones]=num.split('十');
+  const cn=ones===undefined?digits.indexOf(num):(tens?digits.indexOf(tens):1)*10+(ones?digits.indexOf(ones):0);
   const index=['上','上一'].includes(key)?history.length-2:['上上','上上一'].includes(key)?history.length-3:
-   /^第\d/.test(key)?Number(key.slice(1))-1:key.startsWith('第')?'一二三四五六七八九十'.indexOf(key[1]):0;
+   /^第\d/.test(key)?Number(key.slice(1))-1:key.startsWith('第')?cn-1:0;
   prior=history[index];
   if(!prior)return {reply:L('没找到那一版，想从第几张开始改？','Which image should I use?')};
   text=text.slice(which[0].length).trim();
-  if(!text)return {reply:L('想在这一版上改哪里？','What should change in that version?'),base:index}
+  if(/^(?:改|修改|接着改|继续改)?[吧。！! ]*$/.test(text))return {prior,reply:L('想在这一版上改哪里？','What should change in that version?'),base:index}
  }else if(last?.reply&&last.base!=null){
-  prior=history[last.base]||prior
+  prior=history[last.base]
  }
  const base=history.indexOf(prior);
- if(last?.pending&&/^(?:是|改|就|要|让)?(?:左边|右边|左侧|右侧|两个人|他们|她们|两个|两人)(?:的)?(?:那个|那个人|的人|人|女孩|男孩|都)?[。！! ]*$/.test(text)){
+ if(!which&&last?.pending&&/^(?:是|改|就|要|让)?(?:左边|右边|左侧|右侧|两个人|他们|她们|两个|两人)(?:的)?(?:那个|那个人|的人|人|女孩|男孩|都)?[。！! ]*$/.test(text)){
   text=(text.includes('左')?'左边':text.includes('右')?'右边':'两人都')+last.pending
  }
- if(prior&&/^(?:请|再|帮我|给我)*(?:重新画|重画|再画一张|换一张|再来一张|重来|再试一次|try again)[吧啊。！! ]*$/i.test(text))
+ if(prior&&/^(?:请|再|帮我|给我)*(?:重新画一张|重新画|重画一张|重画|再画一张|换一张|再来一张|重来|再试一次|try again)[吧啊。！! ]*$/i.test(text))
   return {again:prior,prior};
  const complaint=/^(?:(?:这|那|上)一?(?:版|次|张)(?:图)?|感觉|还是|好像|画得|画的|画|完全|有点|都|很|不太|太|并没有|又|你|这个|双人|两个人)*(?:(动作|表情|背景|场景|服装|衣服|人物|互动|姿势|颜色|光线|构图|画面|效果)(?:画得|画的|还是|完全|都|有点)?)?(?:不对|不准确|画错了|错了|反了|不太对|不好看|不满意|没画对|没改|没有变化|没有互动|没互动|各干各的|不自然|不协调|不行|不合适|很差|太差了|太怪了|不喜欢)(?:了|啊|呀|吧|呢|嘛|啦|！|!|\s)*(?:[，,。；;：:]\s*|$)/;
  const feedback=text.match(complaint);
@@ -185,7 +208,7 @@ function readTurn(t,brief){
  if(/^(?:我想要的|我要的|我说的)?不是.+[，,]?(?:而是|应该是)/.test(text)){
   text=text.replace(/^(?:我想要的|我要的|我说的)?不是(.+?)[，,]?(?:而是|应该是)(.+)$/,'把$1换成$2')
  }
- const subject=feedback?.[1]||last?.subject;
+ const subject=feedback?.[1]||(!which&&last?.subject);
  if(subject&&!text.startsWith('把')&&/^(背景|场景|动作|衣服|服装|表情|姿势|构图)$/.test(subject)&&!text.includes(subject)){
   text=subject+'换成'+text.replace(/^(?:应该是|应该|我要的是|我想要|我要|请|换成|改成|改为|要|是)+/,'')
  }
@@ -199,7 +222,8 @@ async function sendWish(install=false,again=null){
  const intent=again?{prior:contextTurn(t)}:readTurn(t,brief);
  const {prior}=intent,quality=roomQuality;
  if(intent.reply){
-  t.turns.push({brief,...intent});threads=[t,...threads.filter(x=>x!==t)];
+  const {reply,base,subject}=intent;
+  t.turns.push({brief,reply,base,subject});threads=[t,...threads.filter(x=>x!==t)];
   t.draft='';$('wish').value='';showRoom();persistRoom();$('wish').focus();return
  }
  const variation=again||intent.again;
@@ -227,7 +251,8 @@ async function sendWish(install=false,again=null){
   const job=await buildDrawing(plan,status,!variation&&prior?{seed:prior.seed,mode:quality}:null,quality);
   const result=await call('submit',job);
   if(result.error)throw Error(result.error);
-  Object.assign(r,{plan,mode:job.mode,seed:job.seed,progress:L('已加入队列','Queued')});
+  const base=t.turns.filter(x=>x.plan&&!x.error).indexOf(variation||prior);
+  Object.assign(r,{base,plan,mode:job.mode,seed:job.seed,progress:L('已加入队列','Queued')});
   roomJobs.set(result.id,{t,r});persistRoom();poll()
  }catch(err){
   if(r)r.error=err.message;else toast(err.message)

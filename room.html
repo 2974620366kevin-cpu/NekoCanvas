@@ -4,6 +4,7 @@
   <button id="roomAlbum" onclick="expert('album')"><i data-i="photos"></i><span>我的图库</span></button>
   <button id="roomStars" onclick="expert('stars')"><i data-i="heart"></i><span>我的收藏</span></button>
   <div class="railTitle" id="pastLabel">最近对话</div>
+  <input id="findThread" type="search" autocomplete="off" oninput="threadList()" hidden>
   <div id="threads"></div>
   <div class="sideTip"><svg viewBox="0 0 64 64"><use href="#cat"/></svg><b id="tipTitle"></b><div id="tipBody"></div></div>
   <button onclick="settings()" id="roomSettings"><i data-i="gear"></i><span>设置与帮助</span></button>

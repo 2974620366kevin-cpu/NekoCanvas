@@ -14,6 +14,10 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 ![NekoCanvas 2.3](docs/studio23.png)
 
+### 2.4 · Pick up an earlier drawing
+
+Images are numbered. Try “用第一张，背景换成海边” to revise image 1 and compare the result with its source. Type “start over, a village in the rain” for a fresh idea. Search the sidebar for any message you wrote.
+
 ### 2.3 · Conversation first
 
 Describe the scene directly. The chat asks for clarification when a change is ambiguous, without queuing a render. In Chinese you can refer back to an earlier result by number. The advanced workspace keeps presets and manual controls.
@@ -97,9 +101,9 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 2.3.0 · Meet your studio cat
+## 2.4.0 · Meet your studio cat
 
-Download **NekoCanvas-v2.3.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
+Download **NekoCanvas-v2.4.0.zip** from Releases. Extract all files, then open **NekoCanvas.exe** or **Start-NekoCanvas.bat**. Pick Desktop shortcut in Settings for future launches. The unsigned launcher requires the accompanying files. Check the SHA-256 in the release notes before running.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

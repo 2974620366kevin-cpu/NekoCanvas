@@ -9,6 +9,8 @@ body>header .brand span{color:#d35478}
 body:not(.chatting) #room,.chatting .layout{display:none}
 #room{display:grid;height:calc(100vh - 68px);grid-template-columns:clamp(207px,18vw,264px) minmax(0,1fr);background:#fffbfd}
 .roomRail{min-height:0;display:flex;flex-direction:column;gap:4px;padding:24px 16px 15px;background:#fffdfef5;border-right:1px solid var(--line)}
+#findThread{width:100%;border:1px solid var(--line);background:#fff9fb;border-radius:12px;padding:8px 11px;color:var(--ink);font-size:13px;margin-bottom:4px}
+#findThread:focus{outline:2px solid #edabc0}
 .roomRail>button{justify-content:flex-start;padding:12px 15px;gap:12px;font-weight:600;border-radius:14px}
 .roomRail #fresh{background:#fde9ef;color:#b33e64;margin-bottom:10px;border:1px solid #f8d7e2}
 .roomRail #fresh:hover{background:#fbdbe6}
