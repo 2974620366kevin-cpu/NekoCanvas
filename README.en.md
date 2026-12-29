@@ -14,12 +14,13 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 ![NekoCanvas 2.3](docs/studio23.png)
 
-### 2.6 · Change one part of a drawing
+### 2.7 · Follow-up edits with multiple characters
 
 | Try this in chat | What happens |
 | --- | --- |
 | 左边祥子穿白毛衣捧着咖啡，右边爱音穿绿外套看书，两人在窗边咖啡馆，半身 | Track Sakiko’s white sweater and coffee separately from Anon’s green jacket and book. |
 | 右边改成挥手，其他不变 | Repaint the person on the right waving and save a new image. |
+| 再让她闭眼 | Keep the focus on Anon and close her eyes. The app asks who you mean if the reference is unclear. |
 | 让左边的祥子闭眼，右边不变 | Close Sakiko’s eyes while retaining the previous edit on the right. |
 | 把背景换成图书馆 | Redraw the scene in a library using the updated descriptions. The composition may change. |
 
@@ -119,11 +120,11 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 2.6.0 · Domestic mirrors & light styles
+## 2.7.0 · Installation and upgrades
 
-**For the 2.6 source on this page**, choose **Download source**, extract the archive and run **Start-NekoCanvas.bat**. The setup wizard can install the runtime and models.
+**For the 2.7 source on this page**, choose **Download source**, extract the archive and run **Start-NekoCanvas.bat**. The setup wizard can install the runtime and models.
 
-**For stable builds**, use the version listed under **Download stable**. Extract the entire package (for example **NekoCanvas-v2.6.0.zip**) and run **NekoCanvas.exe** or **Start-NekoCanvas.bat**. The unsigned launcher needs its accompanying files. You can create a desktop shortcut in Settings.
+**For stable builds**, use the version listed under **Download stable**. Extract the entire package (for example **NekoCanvas-v2.7.0.zip**) and run **NekoCanvas.exe** or **Start-NekoCanvas.bat**. The unsigned launcher needs its accompanying files. You can create a desktop shortcut in Settings.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 

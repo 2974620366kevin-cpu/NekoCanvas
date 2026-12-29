@@ -56,6 +56,49 @@ def structural_anchor(graph, anchor_prompt, end=0.45):
     graph["7"]["inputs"]["positive"] = ["72", 0]
 
 
+def soft_regional_anchor(graph, prompts, strength=0.45, end=0.55):
+    """Apply gentle overlapping 2- or 3-person area hints during early steps only.
+
+    2-person zones: 0..56%, 44..100% (nodes 90-97).
+    3-person zones: 0..39%, 30..70%, 61..100% (nodes 90-97, 200-203 — avoiding 100-114).
+    """
+    if len(prompts) not in (2, 3) or "6" not in graph or "7" not in graph:
+        return
+    clip_src = graph.get("4", {}).get("inputs", {}).get("clip", ["2", 0])
+    width = graph["6"]["inputs"]["width"]
+    height = graph["6"]["inputs"]["height"]
+    if len(prompts) == 2:
+        left_w = max(16, min(width, round(width * 0.56 / 16) * 16))
+        right_x = max(0, min(width - 16, round(width * 0.44 / 16) * 16))
+        right_w = max(16, width - right_x)
+        zones = ((90, 0, left_w, prompts[0]), (94, right_x, right_w, prompts[1]))
+    else:
+        w0 = max(16, min(width, round(width * 0.39 / 16) * 16))
+        x1 = max(0, min(width - 16, round(width * 0.30 / 16) * 16))
+        w1 = max(16, min(width - x1, round(width * 0.40 / 16) * 16))
+        x2 = max(0, min(width - 16, round(width * 0.61 / 16) * 16))
+        w2 = max(16, width - x2)
+        zones = ((90, 0, w0, prompts[0]), (94, x1, w1, prompts[1]), (200, x2, w2, prompts[2]))
+    positive = graph["7"]["inputs"]["positive"]
+    t_end = max(0.2, min(0.75, float(end)))
+    s_val = max(0.05, min(0.6, float(strength)))
+    for base, x, w, text in zones:
+        enc, area, timer, comb = (str(base + off) for off in range(4))
+        graph[enc] = {"class_type": "CLIPTextEncode", "inputs": {"clip": clip_src, "text": text}}
+        graph[area] = {"class_type": "ConditioningSetArea", "inputs": {
+            "conditioning": [enc, 0], "width": w, "height": height,
+            "x": x, "y": 0, "strength": s_val,
+        }}
+        graph[timer] = {"class_type": "ConditioningSetTimestepRange", "inputs": {
+            "conditioning": [area, 0], "start": 0.0, "end": t_end,
+        }}
+        graph[comb] = {"class_type": "ConditioningCombine", "inputs": {
+            "conditioning_1": positive, "conditioning_2": [timer, 0],
+        }}
+        positive = [comb, 0]
+    graph["7"]["inputs"]["positive"] = positive
+
+
 def refine(graph,splits=None):
     size = graph["6"]["inputs"]
     graph["12"] = {"class_type": "LatentUpscale", "inputs": {

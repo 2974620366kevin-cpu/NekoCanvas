@@ -42,9 +42,9 @@ class CompositionTests(unittest.TestCase):
             app.preferences('zh',True,True)
             self.assertEqual(app.star_role(role),[role])
             app.preferences('en',False,True)
-            self.assertEqual(json.loads(w.PREFS.read_text())['roles'],[role])
+            self.assertEqual(json.loads(w.PREFS.read_text(encoding='utf8'))['roles'],[role])
             self.assertEqual(app.star_role(role),[])
-            self.assertEqual(json.loads(w.PREFS.read_text())['lang'],'en')
+            self.assertEqual(json.loads(w.PREFS.read_text(encoding='utf8'))['lang'],'en')
             with self.assertRaises(ValueError):
                 app.star_role('invalid')
 

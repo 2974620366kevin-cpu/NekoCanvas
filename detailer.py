@@ -41,7 +41,8 @@ def detect(image, kind, limit):
     return sorted(boxes)
 
 
-def local_pass(graph, image, detections, descriptions, seed, bindings, *, repaint=None, feather=True):
+def local_pass(graph, image, detections, descriptions, seed, bindings, *,
+               repaint=None, feather=True, mask_image=None, diff_model=None):
     """Repaint independent crops, then feather them onto the intact base."""
     current = ["100", 0]
     clip_src = graph.get("4", {}).get("inputs", {}).get("clip", ["2", 0])
@@ -86,7 +87,25 @@ def local_pass(graph, image, detections, descriptions, seed, bindings, *, repain
         large = node(1, "ImageScale", image=crop, upscale_method="lanczos", crop="disabled",
                      width=crop_res, height=crop_res)
         latent = node(2, "VAEEncode", pixels=large, vae=["3", 0])
+        latent_ref = latent
         model = graph["7"]["inputs"]["model"]
+        if repaint and mask_image and index == 0:
+            # True latent-space differential inpainting: keep mask=0 pixels locked
+            # inside every denoising step instead of only pasting afterwards.
+            graph["101"] = {"class_type": "LoadImage", "inputs": {"image": mask_image}}
+            graph["102"] = {"class_type": "ImageScale", "inputs": {
+                "image": ["101", 0], "upscale_method": "bilinear", "crop": "disabled",
+                "width": crop_res, "height": crop_res,
+            }}
+            graph["103"] = {"class_type": "ImageToMask", "inputs": {
+                "image": ["102", 0], "channel": "red",
+            }}
+            graph["104"] = {"class_type": "SetLatentNoiseMask", "inputs": {
+                "samples": latent, "mask": ["103", 0],
+            }}
+            latent_ref = ["104", 0]
+            if diff_model:
+                model = diff_model
         if face and bindings and bindings[slot]:
             binding = bindings[slot]
             key = str(300 + slot)
@@ -107,7 +126,7 @@ def local_pass(graph, image, detections, descriptions, seed, bindings, *, repain
             neg_ref = [neg_key, 0]
         condition = node(3, "CLIPTextEncode", clip=clip_src, text=text)
         sample = node(4, "KSampler", model=model, positive=condition,
-                      negative=neg_ref, latent_image=latent, seed=(seed + index) % 2**64,
+                      negative=neg_ref, latent_image=latent_ref, seed=(seed + index) % 2**64,
                       steps=(20 if fine_repaint else 16) if repaint else (14 if (fine_face or fine_hand) else 10),
                       cfg=graph["7"]["inputs"]["cfg"],
                       sampler_name=graph["7"]["inputs"].get("sampler_name", "euler") if (fine_face or fine_hand or fine_repaint) else "euler",

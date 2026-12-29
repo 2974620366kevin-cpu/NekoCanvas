@@ -92,6 +92,109 @@ class LocalContinuity(unittest.TestCase):
         for hands in [[],[(565,488,100)],[(185,150,100)]]:
             self.assertIs(pose_edit.protect_table(mask,face,'right',hands),mask)
 
+    def test_clear_book_is_explicit_and_scoped(self):
+        for text in ('只让右边比心','只让爱音比心，保留桌上的书','只让爱音比心，别拿走桌上的书'):
+            _,edit=self.local(text,self.prior)
+            self.assertFalse(edit.get('clearBook'))
+        for text in ('让爱音比心，拿走桌上的书','把右边改成比心，桌上的书也拿走，其他别动',
+                     '只改爱音的动作，改成比心，去掉书','让爱音比心，桌上的书不要了'):
+            plan,edit=self.local(text,self.prior)
+            self.assertTrue(edit['clearBook'])
+            self.assertEqual(edit['side'],'right')
+            self.assertIn('heart',plan['blueprint']['subjects'][1]['pose'])
+            self.assertNotIn('book',str(plan['blueprint']))
+            self.assertNotIn('clearBook',plan)
+        for text in ('只改左边比心，拿走桌上的书','只让右边看书，去掉书','拿走桌上的书'):
+            with self.assertRaises(ValueError):
+                pose_edit.intent(text,self.prior,has_source=True)
+
+    def test_clear_guide_never_crosses_midline(self):
+        from PIL import ImageChops
+        for side,fx,other in [('left',200,(400,0,800,600)),('right',600,(0,0,400,600))]:
+            image=Image.new('RGB',(800,600),'black')
+            image.paste('white',(300,450,500,600))
+            box=(fx,300,600)
+            guide,mask,crop=pose_edit._clear_book_guide(image.copy(),Image.new('L',image.size),
+                                                       (fx,200,200),side,box)
+            self.assertEqual(crop,box)
+            self.assertTrue(mask.getbbox())
+            self.assertIsNone(mask.crop(other).getbbox())
+            self.assertIsNone(ImageChops.difference(guide,image).crop(other).getbbox())
+            self.assertIsNone(mask.crop((0,0,800,350)).getbbox())
+
+    def test_followup_uses_previous_reader_once(self):
+        plan,_=self.local('只让爱音比心',self.prior)
+        follow,edit=self.local('桌上的书还在，把书拿走',plan)
+        self.assertEqual((edit['kind'],edit['side']),('table','right'))
+        self.assertEqual(plan['blueprint'],follow['blueprint'])
+        self.assertNotIn('previousReader',follow)
+        self.assertEqual(pose_edit.intent('桌上的书怎么还在？',plan,has_source=True)['kind'],'table')
+        self.assertIsNone(pose_edit.intent('我希望书还在',plan,has_source=True))
+        with self.assertRaises(ValueError):
+            pose_edit.intent('左边，拿走桌上的书',plan,has_source=True)
+
+    def test_table_second_pass_failure_leaves_original_only(self):
+        _,edit=self.local('只让爱音比心，拿走桌上的书',self.prior)
+        def locate(im,change):
+            return im.copy(),Image.new('L',im.size,255),(32,32,64)
+        def render(prompt,report,mode,**kwargs):
+            if 'tabletop' in prompt:
+                raise RuntimeError('cancelled')
+            return kwargs['patch'][0]
+        with TemporaryDirectory() as folder,patch.object(pose_edit,'locate',side_effect=locate):
+            src=Path(folder)/'source.png'
+            Image.new('RGB',(64,64)).save(src)
+            original=src.read_bytes()
+            with self.assertRaisesRegex(RuntimeError,'cancelled'):
+                pose_edit.run(src,edit,'fine',42,lambda _:None,{},render)
+            self.assertEqual(list(src.parent.iterdir()),[src])
+            self.assertEqual(src.read_bytes(),original)
+
+    def test_whole_book_can_follow_pages_but_not_a_protected_side(self):
+        for suffix,whole in (('',True),('，左边别动',False),('，其他保持不变',False)):
+            _,edit=self.local('只让爱音比心，拿走桌上的整本书'+suffix,self.prior)
+            self.assertEqual(bool(edit.get('wholeBook')),whole)
+        src=Image.new('RGB',(1440,960),(35,35,35))
+        src.paste((130,100,70),(390,603,840,768))
+        src.paste((245,240,230),(500,635,790,705))
+        mask=Image.new('L',src.size)
+        mask.paste(255,(310,676,720,960))
+        for side,x in [('left',467),('right',973)]:
+            if side=='right':
+                src=src.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+                mask=mask.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            args=(src,side,(x,437,302),(src,mask,(720,480,960)))
+            strict=pose_edit._raised_desk(*args)[1]
+            wide=pose_edit._raised_desk(*args,whole=True)[1]
+            self.assertIsNone(strict.crop((720,0,1440,960) if side=='left' else (0,0,720,960)).getbbox())
+            self.assertEqual(wide.getpixel((760 if side=='left' else 680,660)),255)
+            self.assertEqual(wide.getpixel((840 if side=='left' else 600,660)),0)
+            self.assertEqual(wide.getpixel((720,820)),0)
+            for book in (strict,wide):
+                guide,area,shift=pose_edit._reader_patch(src,side,(src,book,None),args[-1][-1])
+                self.assertEqual(shift>0,side=='left')
+                self.assertEqual(area.getpixel((760 if side=='left' else 680,660)),
+                                 255 if book is wide else 0)
+                lo,_,hi,_=area.getbbox()
+                start=0 if side=='left' else src.width-src.height
+                self.assertGreaterEqual(lo+shift,start)
+                self.assertLessEqual(hi+shift,start+src.height)
+
+    def test_anchor_uses_original_book_bounds_and_new_occlusions(self):
+        from PIL import ImageChops
+        src=Image.new('RGB',(800,600),'brown')
+        anchor_mask=Image.new('L',src.size)
+        anchor_mask.paste(255,(160,360,395,530))
+        anchor=(src,anchor_mask,(200,300,600))
+        changed=Image.new('RGB',src.size,'white')
+        guide,mask,box=pose_edit._anchored_table(changed,anchor,[(300,410,50)],(180,265,180))
+        self.assertEqual(mask.getbbox(),anchor_mask.getbbox())
+        self.assertEqual(mask.getpixel((300,410)),0)
+        self.assertEqual(mask.getpixel((210,370)),255)
+        self.assertIsNone(ImageChops.difference(changed,guide).crop((400,0,800,600)).getbbox())
+        with self.assertRaisesRegex(ValueError,'遮挡'):
+            pose_edit._anchored_table(changed,anchor,[(270,450,245)],(180,265,180))
+
     def test_incompatible_saved_stack_stops_before_queue(self):
         bad='old.safetensors'
         with patch.object(w,'local_packs',return_value=[bad]), \
@@ -118,7 +221,7 @@ class LocalContinuity(unittest.TestCase):
         room=Path(__file__).with_name('room.js').read_text('utf8')
         self.assertNotIn('quickPrompts',room)
         logic=(room[room.index('async function initRoom'):room.index('function newRoom')]+
-               room[room.index('async function ensureEditTools'):room.index('async function sendWish')])
+               room[room.index('function readTurn'):room.index('async function sendWish')])
         subprocess.run(['node','-'],check=True,encoding='utf8',input=logic+r"""
 const assert=require('node:assert/strict'), L=s=>s, newRoom=()=>{}, roomLanguage=()=>{}, showRoom=()=>{};
 const db={chatPrefs:{quality:'快速预览'},fine:true},prefs={lang:'zh'},roomActive={},canUsePack=()=>true;
@@ -131,6 +234,12 @@ const call=async key=>{
  if(key==='install_detectors'){installed++;return {ready:true}}
 };
 (async()=>{
+ const history={turns:[{plan:{cast:[['邦邦 · 长崎素世'],['邦邦 · 千早爱音'],['邦邦 · 椎名立希']]},
+                        image:'x.png',job:{}},{reply:'哪位？',pending:'再让她闭眼',base:0}]};
+ assert.equal(readTurn(history,'中间').text,'中间闭眼');
+ assert.equal(readTurn(history,'爱音').text,'千早爱音闭眼');
+ history.turns[1].pending='只让她比心';
+ assert.equal(readTurn(history,'右边').text,'只让右边比心');
  await initRoom();
  assert.equal(roomQuality,'快速预览');
  const run=()=>ensureEditTools({kind:'action'},null,roomActive,{});

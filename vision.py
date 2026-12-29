@@ -95,6 +95,20 @@ ACTION_CHECKS = (
     (r'running', '请核对奔跑动作', r'run|jog|stride'),
     (r'sitting|seated', '请核对坐姿', r'sit|seat|chair|bench|table|desk'),
     (r'singing|microphone', '请核对唱歌动作', r'sing|mic|hold'),
+    (r'mid-air jump|jumping', '请核对跳跃动作', r'jump|leap|air|mid[- ]?air|float'),
+    (r'hugging|embrace', '请核对拥抱动作', r'hug|embrac|hold|close'),
+    (r'kiss', '请核对亲吻动作', r'kiss|lips|embrac|close|cheek|forehead'),
+    (r'back to back', '请核对背靠背姿势', r'back|turn|stand|lean'),
+    (r'clinking cups|toasting', '请核对碰杯动作', r'clink|toast|cup|mug|glass|rais|drink'),
+    (r'head on.*shoulder', '请核对靠肩动作', r'shoulder|lean|rest|head|sleep'),
+    (r'playing.*violin', '请核对拉小提琴动作', r'violin|bow|play|hold|instrument'),
+    (r'crouching|squatting|kneeling', '请核对蹲姿或跪姿', r'crouch|squat|kneel|bend|low'),
+    (r'dancing', '请核对舞蹈动作', r'danc|spin|twirl|arm|step'),
+    (r'looking back over.*shoulder', '请核对回眸姿势', r'look.*back|turn|shoulder|behind'),
+    (r'selfie|smartphone', '请核对自拍或手机动作', r'selfie|phone|camera|hold|smile'),
+    (r'stretching', '请核对伸懒腰动作', r'stretch|rais|arm|overhead'),
+    (r'folding fan', '请核对折扇道具', r'fan|hold'),
+    (r'camera', '请核对相机动作', r'camera|photo|hold'),
 )
 OUTFIT_COLORS = ('blue', 'red', 'white', 'black', 'pink', 'green', 'purple', 'yellow', 'gray')
 OUTFIT_ITEMS = r'(?:dress|skirt|coat|uniform|kimono|sweater|hoodie|maid)'
@@ -145,6 +159,14 @@ LEFT_RIGHT_Q = (
     "Left: hair color, outfit color and type, pose, held item\n"
     "Right: hair color, outfit color and type, pose, held item"
 )
+TRIO_Q = (
+    "Inspect three anime characters from the viewer's left to right. For each, describe "
+    "what their hands are doing and what they are holding, not items on the table. "
+    "If unsure write unclear. Use exactly three lines:\n"
+    "Left: hair color, clothing, hand action, held item\n"
+    "Center: hair color, clothing, hand action, held item\n"
+    "Right: hair color, clothing, hand action, held item"
+)
 PROP_Q = (
     "List only physical objects held by the people or placed right next to them "
     "(e.g. umbrella, book, cup, flowers, guitar, piano, scarf, phone). "
@@ -158,7 +180,9 @@ def parse_left_right(raw):
     for line in (raw or '').splitlines():
         key, sep, val = line.partition(':')
         k = key.strip().lower()
-        if sep and k in ('left', 'right'):
+        if k=='middle':
+            k='center'
+        if sep and k in ('left', 'center', 'right'):
             out[k + '_obs'] = val.strip().lower()[:140]
     return out
 
@@ -195,9 +219,11 @@ def inspect(folder, path, data):
         bp = data.get('blueprint')
         if bp:
             import qwen_bridge
-            if len(bp.get('subjects') or ()) == 2 and result['people'] == 2:
+            count=len(bp.get('subjects') or ())
+            if count in (2,3) and result['people']==count:
                 try:
-                    raw_lr = observe_raw(folder, path, LEFT_RIGHT_Q, max_tokens=100)
+                    raw_lr = observe_raw(folder, path, TRIO_Q if count==3 else LEFT_RIGHT_Q,
+                                         max_tokens=150 if count==3 else 100)
                     result.update(parse_left_right(raw_lr))
                 except Exception:
                     pass

@@ -507,6 +507,13 @@ INTERACTIONS = {
     "乐队合奏": "perform together on the same stage",
     "一起奔跑": "run toward the viewer in a full-body shot, feet visible mid-stride",
     "一起赏樱": "watch cherry blossom petals drift down together",
+    "双人 · 拥抱": "embrace closely in the center, arms wrapped around each other",
+    "双人 · 背靠背": "stand back to back in the center with shoulders touching",
+    "双人 · 干杯碰杯": "raise cups toward the center and clink them together",
+    "双人 · 靠肩小憩": "sit close side by side with one head resting on the other shoulder",
+    "双人 · 牵手奔跑": "run forward together holding hands, full body, feet visible mid-stride",
+    "双人 · 一起自拍": "lean close together to take a selfie with a smartphone",
+    "双人 · 亲吻": "stand pressed closely together in the center, embracing gently and kissing on the lips with eyes closed",
 }
 PAIR_ACTIONS = {
     "双人 · 牵手散步": ("walking and holding the other person's hand", "walking hand in hand with the other person"),
@@ -517,6 +524,13 @@ PAIR_ACTIONS = {
     "双人 · 拍照": ("aiming a camera at the person on the right", "posing for the photographer on the left"),
     "双人 · 送礼物": ("presenting a wrapped gift with both hands", "accepting the gift with both hands"),
     "双人 · 整理围巾": ("adjusting the other person's scarf", "standing still while the scarf is adjusted"),
+    "双人 · 拥抱": ("wrapping her arms around the other person in a warm hug", "hugging the other person back with arms wrapped around her"),
+    "双人 · 背靠背": ("standing back to back facing left, glancing over her shoulder", "standing back to back facing right, glancing over her shoulder"),
+    "双人 · 干杯碰杯": ("raising a cup toward the center to toast", "raising a cup toward the center to clink glasses"),
+    "双人 · 靠肩小憩": ("leaning gently and resting her head on the other person's shoulder", "sitting closely side by side supporting the other person's head on her shoulder"),
+    "双人 · 牵手奔跑": ("running forward mid-stride while holding the other person's hand", "running forward mid-stride hand in hand with the other person"),
+    "双人 · 一起自拍": ("leaning close shoulder to shoulder and smiling toward the camera", "holding up a smartphone to take a selfie together while smiling"),
+    "双人 · 亲吻": ("leaning in closely with eyes closed, embracing and kissing the other person", "embracing back with eyes closed and sharing a gentle kiss"),
 }
 
 
@@ -538,6 +552,27 @@ DUET_FOCUS = {
         "The person on the left hands a single bouquet to the person on the right. Both hold the same stems during the handover", "multiple bouquets"),
     "双人 · 送礼物": ("giving present, facing each other, gift box",
         "The person on the left passes one wrapped box to the person on the right. Their hands support opposite ends of the same box", "multiple gift boxes"),
+    "双人 · 拥抱": ("hugging, embrace, arms wrapped around each other, heads close together",
+        "They embrace closely in the center, arms wrapped around each other's shoulders and waist, heads leaning close together",
+        "separated, standing apart, distant, extra arms, fused limbs, split screen"),
+    "双人 · 背靠背": ("back to back, standing back to back, shoulders touching, facing opposite directions",
+        "They stand back to back in the center with their backs and shoulders lightly touching, turning their heads slightly toward the viewer",
+        "facing each other, hugging, separated, wide gap between them, split screen"),
+    "双人 · 干杯碰杯": ("clinking cups, toasting, raising cups together, facing each other",
+        "They sit facing each other across the table and raise their cups toward the center, clinking their cups together with cheerful smiles",
+        "separate tables, distant, extra cups, spilled drink, fused hands, vertical divider"),
+    "双人 · 靠肩小憩": ("head on shoulder, leaning together, sitting close",
+        "They sit closely side by side; the person on the left rests her head gently on the right person's shoulder, relaxed and peaceful",
+        "separated, wide gap, facing away, standing, vertical divider, split screen"),
+    "双人 · 牵手奔跑": ("holding hands, running together, dynamic motion, full body, wide shot, feet in frame",
+        "They run forward together side by side with their inner hands clasped, hair and clothes streaming back in motion, full body with feet visible mid-stride",
+        "standing still, walking slowly, separated hands, close-up, upper body, cropped legs, cut off feet"),
+    "双人 · 一起自拍": ("taking a selfie together, leaning cheeks close, holding a smartphone",
+        "They lean closely shoulder to shoulder toward the camera to take a selfie together; one holds up a smartphone in front while both smile",
+        "distant, separated, looking away, vertical divider, split screen, extra phones"),
+    "双人 · 亲吻": ("kiss, kissing, lips touching, standing close together, embracing, eyes closed, side profile",
+        "They stand pressed closely together in the center, gently embracing and sharing a tender kiss on the lips in side profile with eyes closed",
+        "separated, standing apart, distant, wide gap between them, facing viewer, looking at viewer, open eyes, hands on lips, holding mouth, covering mouth, split screen, vertical divider"),
 }
 
 
@@ -558,21 +593,51 @@ def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None, 
     if not re.search(r"\b[1-9](?:girl|boy)s?\b", prompt, re.I):
         tags.extend(_count_tags(cast_for_count))
     back_view = bool(re.search(r"\b(?:back to viewer|from behind|back view)\b", prompt, re.I))
+    focus = DUET_FOCUS.get(interaction) if count == 2 else None
+    is_full_body = (
+        bool(re.search(r"\bfull[- ]body\b|feet in frame|feet visible|head to toe", prompt, re.I))
+        and not re.search(r"\b(?:upper body|close[- ]?up)\b", prompt, re.I)
+    )
+    side_contact = interaction == "双人 · 亲吻" or bool(
+        re.search(r"\bkiss(?:ing)?\b|forehead kiss|cheek kiss", " ".join((prompt, focus[0] if focus else "")), re.I)
+    )
     descriptions = [
         f"Exactly {count} distinct people in one continuous wide scene"
-        + ("." if back_view else ", all faces visible.")
+        + ("." if (back_view or side_contact) else ", all faces visible.")
     ]
-    if interaction in ("并肩散步", "一起奔跑"):
+    if interaction in ("并肩散步", "一起奔跑", "双人 · 牵手奔跑"):
         motion = "walking" if interaction == "并肩散步" else "running"
         tags.extend(["full body", "wide shot", motion, "feet in frame", "outdoors"])
-    focus = DUET_FOCUS.get(interaction) if count == 2 else None
+    elif is_full_body:
+        tags.extend(["full body", "wide shot", "entire body from head to toe", "feet in frame"])
+        if not re.search(r"\b(?:running|jumping|mid-air|sitting|seated|crouching|squatting|kneeling|walking)\b", prompt, re.I):
+            tags.append("standing")
     if focus:
-        tags.append(focus[0])
+        focus_tags, focus_desc = focus[0], focus[1]
+        if interaction == "双人 · 亲吻":
+            low_prompt = prompt.lower()
+            if re.search(r"\bcheek kiss\b|\bon the cheeks?\b|\bkiss(?:ing)? [^.]*\bcheeks?\b", low_prompt):
+                focus_tags = "cheek kiss, kissing on the cheek, standing close together, embracing"
+                focus_desc = "They stand closely together in the center; one gently presses her lips to the other's cheek while embracing"
+            elif re.search(r"\bforehead kiss\b|\bon the forehead\b|\bkiss(?:ing)? [^.]*\bforehead\b", low_prompt):
+                focus_tags = "forehead kiss, kissing on the forehead, standing close together, embracing"
+                focus_desc = "They stand closely together in the center; one gently presses her lips to the other's forehead with eyes closed"
+        tags.append(focus_tags)
+        both_looking_viewer = (
+            interaction == "双人 · 背靠背"
+            and all(re.search(r"\blooking back\b|\blooking at (?:the )?viewer\b", row[1] or "", re.I) for row in cast)
+        )
         if interaction == "双人 · 击掌" and "high five overhead" in prompt:
             tags.extend(["arms up", "hands above head"])
             descriptions.append("They give each other an energetic high five above their heads. Their raised palms make contact high in the air.")
+        elif both_looking_viewer:
+            tags.append("both looking at viewer, eye contact")
+            descriptions.append(
+                "They stand back to back in the center with their backs and shoulders lightly touching, "
+                "both turning their heads over their shoulders to look directly at the viewer with clear eye contact."
+            )
         else:
-            descriptions.append(focus[1] + ".")
+            descriptions.append(focus_desc + ".")
     elif INTERACTIONS.get(interaction):
         descriptions.append("They " + INTERACTIONS[interaction] + ".")
     series_tags = []
@@ -582,10 +647,18 @@ def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None, 
         tags.append(character_tag(name, series))
         series_tags.append(series)
         details = [translate_caption(features, report), outfit, expression]
+        raw_action = action
         if interaction in PAIR_ACTIONS:
             action = PAIR_ACTIONS[interaction][index]
         if not focus and not INTERACTIONS.get(interaction):
             details.append(action)
+        elif raw_action:
+            gaze_hits = re.findall(
+                r"\b(?:looking back(?: over[^.,;]*shoulder)?(?: at (?:the )?viewer)?|looking at (?:the )?viewer|looking at each other|looking down|looking away|looking up)\b",
+                raw_action, re.I,
+            )
+            if gaze_hits:
+                details.extend(dict.fromkeys(g.strip() for g in gaze_hits))
         extra = subject_details[index] if subject_details and index < len(subject_details) else ""
         if extra:
             details.append(extra)
@@ -594,6 +667,10 @@ def group_prompt(prompt, cast, interaction, mode, report, preset, regions=None, 
         if regions is not None:
             regions.append(", ".join(filter(None, (character_tag(name, series), series, *details))))
         descriptions.append(f"On the {position}, {name.title()}: " + ", ".join(details) + ".")
+    if is_full_body:
+        descriptions.append("Full-length wide shot capturing both characters completely from head to feet, with clear ground space visible beneath their feet.")
+    if count >= 3 and re.search(r"\bupper body\b", prompt, re.I):
+        descriptions.append("medium shot, balanced wide framing with space on left and right margins, all hands inside frame.")
     for line in prompt.splitlines():
         cleaned = line.strip().rstrip(".。")
         if cleaned:
@@ -649,7 +726,7 @@ def compile_prompt(prompt, report, mode=FAST, reference=None, reference_mode="ch
                    repairs=(), compiled=False, trigger="", patch=None, selected_role=None, extra_negative="",
                    blueprint=None, style_active=False):
     active_reference = reference_mode if reference else None
-    regions = [] if (regional or repairs) and cast else None
+    regions = [] if (regional or repairs or (blueprint and blueprint.get("soft_regions"))) and cast else None
     bp_extras = None
     active_style = bool(style_active or _has_artist_tag(prompt))
     if blueprint and cast and len(blueprint.get("subjects") or ()) == len(cast):
@@ -677,31 +754,61 @@ def compile_prompt(prompt, report, mode=FAST, reference=None, reference_mode="ch
     neg_extras = []
     if extra_negative:
         neg_extras.append(extra_negative)
-    if (re.search(r"\bfull[- ]body\b|feet in frame|feet visible", positive, re.I)
+    if (re.search(r"\bfull[- ]body\b|feet in frame|feet visible|head to toe", positive, re.I)
             and not re.search(r"\b(?:close[- ]?up|upper body|head and shoulders)\b", positive, re.I)):
-        neg_extras.append("upper body, close-up, portrait crop, cropped legs, cut off feet, out of frame feet")
+        neg_extras.append("upper body, cowboy shot, half body, waist up, knee up, thigh up, medium shot, bust shot, close-up, portrait crop, cropped legs, cut off feet, cropped shoes, cropped ankles, out of frame feet, extra shoes, loose shoes, empty shoes")
     if not cast and re.search(r"\b(?:closed eyes|eyes closed)\b", positive, re.I):
         neg_extras.append("open eyes, staring at viewer")
     if not cast and re.search(r"\b(?:looking away|looking out the window|back to viewer|from behind)\b", positive, re.I):
         neg_extras.append("looking at viewer")
+    close_contact = interaction in ("双人 · 亲吻", "双人 · 拥抱", "双人 · 靠肩小憩") or bool(
+        re.search(r"\b(?:kiss(?:ing)?|hugging|embrace|embracing)\b", positive, re.I)
+    )
     if cast:
-        neg_extras.append("solo, identical twins, duplicate person, extra people, fused bodies, split screen, collage, letterbox bars")
+        if close_contact:
+            neg_extras.append("solo, identical twins, duplicate person, extra people, 3girls, 4girls, extra limbs, merged heads, fused faces, split screen, diptych, two panels, multiple views, collage, letterbox bars")
+        else:
+            neg_extras.append("solo, identical twins, duplicate person, extra people, fused bodies, split screen, collage, letterbox bars")
+    if len(cast) >= 3:
+        neg_extras.append("vertical divider, triptych, split screen, three panels, cropped hand, cut off fingers, cropped arm, edge crop")
     if cast and blueprint and blueprint.get('layout'):
         neg_extras.append('multiple views, comic panels, diptych, vertical divider, black border, separate tables')
     if cast and re.search(r"\b(?:looking down|eyes focused down|reading together)\b", positive, re.I) and not re.search(r"\b(?:looking at viewer|friendly wave|waving)\b", positive, re.I):
         neg_extras.append("looking at viewer, staring at camera")
     if re.search(r"\b(?:raising one open hand|friendly wave)\b", positive, re.I) and not re.search(r"\b(?:both hands|double)\b", positive, re.I):
         neg_extras.append("both hands raised, waving both hands, cropped hand, extra arms")
+    elif blueprint and len(cast)>=3:
+        # Holding a bouquet with both hands is compatible with a neighbour
+        # waving one hand. Only discourage a double wave, not two-handed props.
+        waves=[s.get('pose','') for s in blueprint.get('subjects',())
+               if re.search(r'\b(?:friendly wave|waving)\b',s.get('pose',''),re.I)]
+        if waves and all(re.search(r'\b(?:single raised hand|one open hand)\b',v,re.I)
+                         and not re.search(r'\b(?:both hands|two hands|both arms|double)\b',v,re.I) for v in waves):
+            neg_extras.append("waving both hands")
     if re.search(r"\b(?:holding a cup|holding a book|peace sign|high[- ]?five|friendly wave)\b", positive, re.I):
         neg_extras.append("fused fingers, malformed hands")
     if len(cast)==2 and interaction in DUET_FOCUS:
         neg_extras.append(DUET_FOCUS[interaction][2])
+        if interaction == "双人 · 亲吻" and re.search(r"\bcheek kiss\b|\bforehead kiss\b|\bon the cheeks?\b|\bon the forehead\b", positive, re.I):
+            neg_extras.append("kiss on lips, mouth to mouth, lips touching, french kiss")
+    if len(cast)==2 and interaction == "双人 · 背靠背" and re.search(r"\bboth looking at viewer\b|\blooking back at (?:the )?viewer\b", positive, re.I):
+        neg_extras.append("side profile, pure profile, looking sideways, looking away")
     if len(cast)==2 and interaction == "双人 · 击掌" and not re.search(r"\b(?:crowd|bystanders)\b", positive, re.I):
         neg_extras.append("third person, background people, bystanders, extra figure between them")
     if len(cast)==2 and 'palms pressed flat' in prompt.lower():
         neg_extras.append("splayed fingers, gap between palms")
     if len(cast)==2 and 'looking at each other' in prompt.lower():
         neg_extras.append("looking at viewer")
+    if re.search(r"\b(?:mid-air jump|jumping)\b|both feet.*off the ground", positive, re.I):
+        neg_extras.append("standing on ground, feet on floor, static standing pose")
+    if re.search(r"\blooking back over.*shoulder\b", positive, re.I):
+        neg_extras.append("facing straight forward, rigid front view")
+    if re.search(r"\bplaying (?:a )?(?:violin|guitar|cello|flute|piano)\b", positive, re.I):
+        neg_extras.append("floating instrument, distorted instrument, extra fingers, malformed hands")
+    if re.search(r"\b(?:hugging|embrace)\b", positive, re.I):
+        neg_extras.append("extra arms, fused limbs, tangled fingers")
+    if re.search(r"\b(?:crouching|squatting|kneeling)\b", positive, re.I):
+        neg_extras.append("standing upright, straight legs")
     negative = _merge_unique_terms(negative_prompt(mode, active_reference, preset), *neg_extras)
     return positive, negative, regions
 
@@ -711,7 +818,7 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
              regional=False, enhance=False, lora="", strength=0.65, export_size=0, repairs=(), trigger="",
              face_bindings=(), on_original=None, compiled=False, fidelity=0.8, patch=None, focus=None,
              splits=None, selected_role=None, extra_negative="", patch_folder=None, aspect="", blueprint=None,
-             loras=(), rescale_cfg=True):
+             loras=(), rescale_cfg=True, cfg_zero_star=None):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
     if not (INSTALL / "models" / "diffusion_models" / model).is_file():
@@ -731,6 +838,22 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
     report(f"正在生成{mode}，请稍候…")
     if aspect in ASPECT_SIZES:
         width, height = ASPECT_SIZES[aspect][0 if fine else 1]
+    elif len(cast) >= 3:
+        width, height = ASPECT_SIZES["wide"][0 if fine else 1]
+    elif len(cast) == 2:
+        is_full = (
+            bool(re.search(r"\bfull[- ]body\b|feet in frame|feet visible|head to toe", positive, re.I))
+            and not re.search(r"\b(?:upper body|close[- ]?up)\b", positive, re.I)
+        )
+        tight_contact = interaction in ("双人 · 亲吻", "双人 · 拥抱", "双人 · 背靠背") or bool(
+            re.search(r"\b(?:kiss(?:ing)?|hugging|embrace|back to back)\b", positive, re.I)
+        )
+        if is_full and tight_contact:
+            width, height = ASPECT_SIZES["portrait"][0 if fine else 1]
+        elif is_full and interaction not in ("并肩散步", "一起奔跑", "双人 · 牵手奔跑"):
+            width, height = ASPECT_SIZES["square"][0 if fine else 1]
+        else:
+            width, height = (1440, 960) if fine else (1152, 768)
     elif cast:
         width, height = (1440, 960) if fine else (1152, 768)
     else:
@@ -765,6 +888,13 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         r_strength = blueprint.get("region_strength", 0.38) if blueprint else 0.38
         r_end = blueprint.get("region_end", 1.0) if blueprint else 1.0
         regional_guidance(workflow, regions, splits=splits, strength=r_strength, end=r_end)
+    elif regions and not regional and blueprint and blueprint.get("soft_regions") and not patch and not reference:
+        from quality import soft_regional_anchor
+        soft_regional_anchor(
+            workflow, regions,
+            strength=blueprint.get("soft_region_strength", 0.45),
+            end=blueprint.get("soft_region_end", 0.55),
+        )
     if blueprint and blueprint.get("anchor") and not patch and not reference:
         structural_anchor(workflow, blueprint["anchor"], end=blueprint.get("anchor_end", 0.45))
     if active_loras:
@@ -790,25 +920,48 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
             for key, node in workflow.items():
                 if node.get("class_type") == "CLIPTextEncode" and key not in ("14", "16", "17"):
                     node["inputs"]["clip"] = cur_clip
-    if fine and not reference and not patch and rescale_cfg:
-        workflow["18"] = {"class_type": "RescaleCFG", "inputs": {
-            "model": workflow["7"]["inputs"]["model"], "multiplier": 0.7,
-        }}
-        workflow["7"]["inputs"]["model"] = ["18", 0]
+    use_cfg_zero = bool(patch) if cfg_zero_star is None else bool(cfg_zero_star)
+    if fine and not reference:
+        if use_cfg_zero:
+            workflow["40"] = {"class_type": "CFGZeroStar", "inputs": {
+                "model": workflow["7"]["inputs"]["model"],
+            }}
+            workflow["7"]["inputs"]["model"] = ["40", 0]
+        elif not patch and rescale_cfg:
+            workflow["18"] = {"class_type": "RescaleCFG", "inputs": {
+                "model": workflow["7"]["inputs"]["model"], "multiplier": 0.7,
+            }}
+            workflow["7"]["inputs"]["model"] = ["18", 0]
     if patch:
         from detailer import local_pass
         import shutil
         from PIL import Image
-        path, box, amount = patch
+        if len(patch) == 4:
+            path, box, amount, mask_path = patch
+        else:
+            path, box, amount = patch
+            mask_path = None
         report("正在重绘选中区域，原图将保留…")
         with TemporaryDirectory(prefix="edit-", dir=REFERENCE_INPUT) as directory:
             source = Path(directory) / "base.png"
             shutil.copyfile(path, source)
             workflow["100"] = {"class_type": "LoadImage", "inputs": {
                 "image": source.relative_to(REFERENCE_INPUT).as_posix()}}
+            mask_rel = None
+            diff_model = None
+            if mask_path and Path(mask_path).is_file():
+                mask_file = Path(directory) / "mask.png"
+                shutil.copyfile(mask_path, mask_file)
+                mask_rel = mask_file.relative_to(REFERENCE_INPUT).as_posix()
+                workflow["42"] = {"class_type": "DifferentialDiffusion", "inputs": {
+                    "model": workflow["7"]["inputs"]["model"], "strength": 1.0,
+                }}
+                diff_model = ["42", 0]
             with Image.open(source) as base:
                 local_pass(workflow, base, [("manual", box)], [positive],
-                           workflow["7"]["inputs"]["seed"], (), repaint=(positive, amount), feather=not patch_folder)
+                           workflow["7"]["inputs"]["seed"], (),
+                           repaint=(positive, amount), feather=not patch_folder,
+                           mask_image=mask_rel, diff_model=diff_model)
             if patch_folder:
                 workflow["9"]["inputs"]["filename_prefix"]=patch_folder+"/patch"
             return run_workflow(workflow, report)
@@ -939,7 +1092,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v2.6.0 经典版")
+    root.title("NekoCanvas · v2.7.0 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)

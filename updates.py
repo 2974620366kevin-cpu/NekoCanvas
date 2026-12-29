@@ -4,7 +4,7 @@ from pathlib import Path
 from threading import Lock
 import requests
 
-VERSION = (2, 6, 0)
+VERSION = (2, 7, 0)
 PREVIEW = False
 REPO = '2974620366kevin-cpu/NekoCanvas'
 BASE = 'https://github.com/' + REPO + '/releases'

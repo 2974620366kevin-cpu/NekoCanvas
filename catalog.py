@@ -68,9 +68,9 @@ def session():
 def get_json(url, method="GET", body=None, timeout=(8, 20), **params):
     with session() as client:
         if method == "PUT":
-            response = client.put(url, json=body, headers={"User-Agent": "NekoCanvas/2.6.0"}, timeout=timeout)
+            response = client.put(url, json=body, headers={"User-Agent": "NekoCanvas/2.7.0"}, timeout=timeout)
         else:
-            response = client.get(url, params=params, headers={"User-Agent": "NekoCanvas/2.6.0"}, timeout=timeout)
+            response = client.get(url, params=params, headers={"User-Agent": "NekoCanvas/2.7.0"}, timeout=timeout)
         with response:
             response.raise_for_status()
             return response.json()

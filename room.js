@@ -1,10 +1,10 @@
 // The chat and the advanced editor share the queue, never the draft.
 let threads=[],roomActive=null,roomSerial=0,roomStarted=false,roomQuality='快速预览';
-let roomStyle='',roomLoras=[],roomRescale=true,roomAutoHand=false,roomAspect='',roomEnhance=false;
+let roomStyle='',roomLoras=[],roomRescale=true,roomCfgZero=false,roomAutoHand=false,roomAspect='',roomEnhance=false;
 const roomJobs=new Map();
 function saveChatPrefs(){
  if(!roomStarted)return;
- call('save_chat_prefs',{style:roomStyle,loras:roomLoras,rescaleCfg:roomRescale,autoHand:roomAutoHand,
+ call('save_chat_prefs',{style:roomStyle,loras:roomLoras,rescaleCfg:roomRescale,cfgZeroStar:roomCfgZero,autoHand:roomAutoHand,
   quality:roomEnhance?'高清细化':roomQuality,aspect:roomAspect}).catch(()=>{});
 }
 function copyText(text,label='已复制'){
@@ -140,12 +140,17 @@ function openChatStyle(){
   }
  }
  m.append(el('b','',L('细节开关','Polish')));
- const rc=el('input');rc.type='checkbox';rc.checked=roomRescale;rc.onchange=()=>{roomRescale=rc.checked;saveChatPrefs()};row(m,L('RescaleCFG 线条与高光优化（精细模式）','RescaleCFG line & highlight polish (Fine)'),rc);
+ const rc=el('input');rc.type='checkbox';rc.checked=roomRescale;
+ const cz=el('input');cz.type='checkbox';cz.checked=roomCfgZero;
+ rc.onchange=()=>{roomRescale=rc.checked;if(rc.checked){roomCfgZero=false;cz.checked=false}saveChatPrefs()};
+ cz.onchange=()=>{roomCfgZero=cz.checked;if(cz.checked){roomRescale=false;rc.checked=false}saveChatPrefs()};
+ row(m,L('RescaleCFG 线条与高光优化（精细模式）','RescaleCFG line & highlight polish (Fine)'),rc);
+ row(m,L('语义精准引导（CFG-Zero*）','Semantic alignment (CFG-Zero*)'),cz);
  const hc=el('input');hc.type='checkbox';hc.checked=roomAutoHand;hc.onchange=()=>{roomAutoHand=hc.checked;saveChatPrefs()};row(m,L('自动手部细化（需安装检测模型）','Auto hand refinement (experimental)'),hc);
  const bar=el('div','bar');m.append(bar);
  const defaultQuality=db.fine?'精细插画':'快速预览';
- if(roomStyle||roomLoras.length||roomAspect||roomEnhance||roomAutoHand||!roomRescale||roomQuality!==defaultQuality)
-  btn(bar,L('恢复绘图默认值','Reset drawing settings'),()=>{roomStyle='';roomLoras=[];roomAspect='';roomEnhance=false;roomQuality=defaultQuality;roomRescale=true;roomAutoHand=false;saveChatPrefs();updateStyleCapsule();openChatStyle()},'quiet');
+ if(roomStyle||roomLoras.length||roomAspect||roomEnhance||roomAutoHand||!roomRescale||roomCfgZero||roomQuality!==defaultQuality)
+  btn(bar,L('恢复绘图默认值','Reset drawing settings'),()=>{roomStyle='';roomLoras=[];roomAspect='';roomEnhance=false;roomQuality=defaultQuality;roomRescale=true;roomCfgZero=false;roomAutoHand=false;saveChatPrefs();updateStyleCapsule();openChatStyle()},'quiet');
  bar.append(el('div','grow'));btn(bar,L('完成','Done'),()=>{saveChatPrefs();updateStyleCapsule();closeModal()},'primary')
 }
 async function initRoom(){
@@ -157,6 +162,7 @@ async function initRoom(){
  roomStyle=db.catalog?.['画风']?.[savedChat.style]?savedChat.style:'';
  roomAspect=savedChat.aspect||'';
  roomRescale=savedChat.rescaleCfg!==false;
+ roomCfgZero=!!savedChat.cfgZeroStar;
  roomAutoHand=!!savedChat.autoHand;
  roomLoras=(savedChat.loras||[]).filter(x=>x?.name&&db.packs?.includes(x.name)&&canUsePack(x.name)).slice(0,3);
  roomStarted=true;newRoom();roomLanguage()
@@ -348,8 +354,17 @@ function readTurn(t,brief){
   prior=history[last.base]
  }
  const base=history.indexOf(prior);
- if(!which&&last?.pending&&/^(?:是|改|就|要|让)?(?:左边|右边|左侧|右侧|两个人|他们|她们|两个|两人)(?:的)?(?:那个|那个人|的人|人|女孩|男孩|都)?[。！! ]*$/.test(text)){
-  text=(text.includes('左')?'左边':text.includes('右')?'右边':'两人都')+last.pending
+ if(!which&&last?.pending){
+  const slot=text.match(/^(?:是|改|就|要|让)?(左边|右边|左侧|右侧|中间|中央|正中|两个人|他们|她们|两个|两人|三个人|三人|大家)(?:的)?(?:那个|那个人|的人|人|女孩|男孩|都)?[。！! ]*$/);
+  const who=prior?.plan?.cast?.filter(([role])=>{
+   const label=role.split(' · ').at(-1),name=text.replace(/[。！! ]+$/,'');
+   return label===name||(role.startsWith('邦邦 · ')&&label.length===4&&label.slice(-2)===name)
+  })||[];
+  if(slot||who.length===1){
+   const target=slot?(text.includes('左')?'左边':text.includes('右')?'右边':text.includes('中')?'中间':prior?.plan?.cast?.length===3?'三人都':'两人都'):who[0][0].split(' · ').at(-1);
+   const pronoun=last.pending.match(/^(?:然后|接着|再|请|帮我|这次|就|我想|能不能)*(只)?(?:让|给|把)?[她他](?!们)(?:的)?/);
+   text=(pronoun?.[1]?'只让':'')+target+last.pending.slice(pronoun?.[0].length||0)
+  }
  }
  if(prior&&/^(?:请|再|帮我|给我)*(?:重新画一张|重新画|重画一张|重画|再画一张|换一张|再来一张|重来|再试一次|try again)[吧啊。！! ]*$/i.test(text))
   return {again:prior,prior};
@@ -446,8 +461,8 @@ async function sendWish(install=false,again=null,forcedIntent=null){
    const res=await call('writer_run','0.8','',true);if(res.error)throw Error(res.error)
   }
   const {localEdit,...plan}=variation?.plan||await call('imagine',intent.text,prior?.plan||null,prior?.image||'');
-  if(plan.error?.includes('左边还是右边')){
-   const reply=plan.localOnly?L('想改左边还是右边？','Which person, left or right?'):L('想改左边、右边，还是两个人都改？','Left, right, or both?');
+  if(plan.error?.includes('左边还是右边')||plan.error?.includes('左边、中间还是右边')){
+   const reply=prior?.plan?.cast?.length===3?L('想改左边、中间还是右边？也可以说角色名。','Left, center or right? You can also name the character.'):plan.localOnly?L('想改左边还是右边？','Which person, left or right?'):L('想改左边、右边，还是两个人都改？','Left, right, or both?');
    Object.assign(r,{reply,pending:intent.text,base:intent.base,progress:''});
    t.busy=false;persistRoom();return
   }
@@ -457,7 +472,7 @@ async function sendWish(install=false,again=null,forcedIntent=null){
    t.busy=false;persistRoom();return
   }
   const priorCtx=intent.upgrade?{seed:prior.seed,mode:intent.upgrade.mode||quality,upgrade:intent.upgrade}:((!variation||intent.keepSeed)&&prior?{seed:prior.seed,mode:quality}:null);
-  const job=await buildDrawing(plan,status,priorCtx,quality,{style:roomStyle,loras:roomLoras,rescaleCfg:roomRescale,autoHand:roomAutoHand,aspect:roomAspect,enhance:roomEnhance});
+  const job=await buildDrawing(plan,status,priorCtx,quality,{style:roomStyle,loras:roomLoras,rescaleCfg:roomRescale,cfgZeroStar:roomCfgZero,autoHand:roomAutoHand,aspect:roomAspect,enhance:roomEnhance});
   if(localEdit){job.localEdit=localEdit;job.vision='off';job.count=1}
   const result=await call('submit',job);
   if(result.error)throw Error(result.error);

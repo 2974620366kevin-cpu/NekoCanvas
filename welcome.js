@@ -225,6 +225,7 @@ Civitai 国际源|Civitai (Global)
 下载并叠加|Download & stack
 增强包 / LoRA（最多叠加 3 层）|Add-ons / LoRA (up to 3)
 RescaleCFG 线条优化（精细模式）|RescaleCFG line polish (Fine)
+语义精准引导（CFG-Zero*）|Semantic alignment (CFG-Zero*)
 画风 / 增强|Style / LoRA`.split('\n')){const [zh,en]=line.split('|');labels.set(zh,en)}
 const sourceText=new WeakMap();
 function english(s){

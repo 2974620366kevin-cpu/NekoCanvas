@@ -46,7 +46,7 @@ window.addEventListener('unhandledrejection',e=>toast(e.reason?.message||'操作
 const call=(key,...args)=>api[key](...args);
 const defaults=()=>({text:'',choices:{},count:1,multi:false,splits:[],cast:[['','','',''],['','','','']],interaction:'各自动作',
 mode:db.fine?'精细插画':'快速预览',preset:'Anima 推荐',export:'原尺寸',regional:true,face:false,hand:false,enhance:false,
-seed:'',pack:'',trigger:'',strength:.65,loras:[],rescaleCfg:true,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
+seed:'',pack:'',trigger:'',strength:.65,loras:[],rescaleCfg:true,cfgZeroStar:false,refMode:'角色',fidelity:'均衡',reference:'',focus:null,compiled:false});
 function save(){clearTimeout(saveId);saveId=setTimeout(()=>call('save',d,++serial),180)}
 function update(){delete d.negativeExtra;d.compiled=false;render();save()}
 function modal(title,kind=''){$('inside').classList.remove('inspecting','fitLarge');dialogName=kind;$('dialogTitle').textContent=title;release($('inside'));if(!$('dialog').open)$('dialog').showModal();return $('inside')}
@@ -339,8 +339,17 @@ function advanced(){
  row(m,L('画幅','Aspect ratio'),chooseSelect(Object.values(ratios),ratios[d.aspect||''],label=>{d.aspect=Object.keys(ratios).find(k=>ratios[k]===label);update()}));
  selectField(m,'导出尺寸','export',['原尺寸','长边 2K','长边 4K']);
  selectField(m,'质量词方案','preset',['Anima 推荐','我的原有预设']);
- for(let [k,l] of [['face','面部细化'],['hand','手部修复 · 实验'],['regional','多人分区引导'],['rescaleCfg','RescaleCFG 线条优化（精细模式）']]){
-  let c=el('input');c.type='checkbox';c.checked=d[k]!==false&&!!d[k];c.onchange=()=>{d[k]=c.checked;update()};row(m,l,c)
+ const cfgBoxes={};
+ for(let [k,l] of [['face','面部细化'],['hand','手部修复 · 实验'],['regional','多人分区引导'],['rescaleCfg','RescaleCFG 线条优化（精细模式）'],['cfgZeroStar','语义精准引导（CFG-Zero*）']]){
+  let c=el('input');c.type='checkbox';c.checked=d[k]!==false&&!!d[k];
+  if(k==='rescaleCfg'||k==='cfgZeroStar')cfgBoxes[k]=c;
+  c.onchange=()=>{
+   d[k]=c.checked;
+   if(k==='rescaleCfg'&&c.checked&&cfgBoxes.cfgZeroStar){d.cfgZeroStar=false;cfgBoxes.cfgZeroStar.checked=false}
+   if(k==='cfgZeroStar'&&c.checked&&cfgBoxes.rescaleCfg){d.rescaleCfg=false;cfgBoxes.rescaleCfg.checked=false}
+   update()
+  };
+  row(m,l,c)
  }
  let seed=el('input');seed.value=d.seed;seed.placeholder='留空随机';seed.oninput=()=>{d.seed=seed.value.trim();save()};row(m,'随机种子',seed);
  if(meta?.seed)btn(m,'用画布作品的种子',()=>{d.seed=meta.seed;seed.value=d.seed;update()},'pill');
@@ -575,7 +584,7 @@ function gallery(){
  if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.6.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.7.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -956,22 +965,34 @@ async function openWriter(){
  const content=el('div','writerPanel');panel.append(content);
  const status=await call('writer_status');
  if(!content.isConnected)return;
- writerChoice??=status.ready[0]||'0.8';
+ writerChoice??=status.active||status.ready[0]||'4';
  const before=JSON.stringify(d);
  const src=d.text.trim()||'放学后的雨天，祥子害羞地撑着伞，爱音开心地挽着祥子的手臂，两人并肩走在街上。';
  content.append(el('b','',d.text.trim()?L('你的描述','Your brief'):L('试试这个例子','Try an example')),el('p','',src));
  const options=el('div','writerOptions'),hint=el('p'),bar=el('div','bar');
  content.append(options,hint,bar);
+ const modelLabels={
+  '0.8':L('轻量 · 533 MB','Light · 533 MB'),
+  '2':L('均衡 · 1.28 GB','Balanced · 1.28 GB'),
+  '4':L('推荐精解 · 2.74 GB','Recommended · 2.74 GB'),
+  '9':L('旗舰精解 · 5.68 GB','Flagship · 5.68 GB'),
+ };
  function refresh(){
   options.replaceChildren();bar.replaceChildren();
-  for(const n of ['0.8','2']){
-   const b=btn(options,'Qwen3.5 · '+n+'B',()=>{writerChoice=n;refresh()},writerChoice===n?'selected':'');
-   b.append(el('small','',(n==='2'?L('细节版 · 1.28 GB','Detail · 1.28 GB'):L('轻量推荐 · 533 MB','Light · 533 MB'))+(status.ready.includes(n)?'  ✓':'')))
+  for(const n of ['0.8','2','4','9']){
+   const b=btn(options,'Qwen3.5 · '+n+'B',async()=>{
+    writerChoice=n;
+    if(status.ready.includes(n)){
+     try{const sel=await call('writer_select',n);status.active=sel.active||n}catch{}
+    }
+    refresh()
+   },writerChoice===n?'selected':'');
+   b.append(el('small','',modelLabels[n]+(status.ready.includes(n)?'  ✓':'')+(status.active===n?L(' · 当前',' · active'):'')))
   }
   const n=writerChoice,install=!status.ready.includes(n);
   hint.textContent=status.busy?L('助手正在工作，请稍后重开','Busy, reopen shortly'):install?
-   L('首次安装从 Hugging Face 和 GitHub 下载模型与 CPU 程序（约 28 MB）。描述保留在本机。','Downloads model and CPU runtime (~28 MB) from Hugging Face and GitHub. Your text stays local.'):
-   L('本机 CPU 运行 · 无需密钥。确认后才会应用，仍可撤销。','Local CPU · No key. Review before applying.');
+   L('首次安装从国内镜像或 Hugging Face 下载模型与 CPU 程序（约 28 MB）。纯 CPU 运行不占显存。','Downloads model and CPU runtime (~28 MB) from mirror or Hugging Face. Runs on CPU without using VRAM.'):
+   L('本机 CPU 运行 · 无需密钥。已选模型将同时用于对话生图。','Local CPU · No key. Active model is also used in chat.');
   const start=btn(bar,install?L('一键安装','Install'):L('生成英文预览','Preview English'),async()=>{
    for(const b of content.querySelectorAll('button'))b.disabled=true;
    hint.textContent=install?L('正在下载并校验…','Downloading…'):L('正在整理英文描述…','Writing…');
@@ -980,7 +1001,11 @@ async function openWriter(){
     const result=await call('writer_run',n,src,install);
     if(!content.isConnected)return;
     if(result.error){hint.textContent=result.error;return}
-    if(install){status.ready.push(n);refresh();return}
+    if(install){
+     if(!status.ready.includes(n))status.ready.push(n);
+     try{const sel=await call('writer_select',n);status.active=sel.active||n}catch{}
+     refresh();return
+    }
     if(JSON.stringify(d)!==before){hint.textContent=L('草稿已变更，请重试','Draft changed. Retry.');return}
     result.source=src;await directScene(false,result)
    }finally{
@@ -1114,7 +1139,7 @@ async function buildDrawing(plan,status,prior,quality,chatOpts=null){
   if(!checks[job.mode]||!checks['文本编码']||!checks['图像解码']){setupGuide();throw Error(L('请先安装生图模型','Install image models first'))}
   const mergedChoices=Object.assign({},plan.choices);
   if(chatOpts?.style&&!mergedChoices['画风']&&!(plan.layers&&plan.layers['画风']))mergedChoices['画风']=chatOpts.style;
-  Object.assign(job,{text:plan.text,choices:mergedChoices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra,aspect:plan.aspect||chatOpts?.aspect||'',blueprint:plan.blueprint||null,rescaleCfg:chatOpts?.rescaleCfg!==false});
+  Object.assign(job,{text:plan.text,choices:mergedChoices,multi:!!plan.cast.length,interaction:plan.interaction,regional:plan.regional,negativeExtra:plan.negativeExtra,aspect:plan.aspect||chatOpts?.aspect||'',blueprint:plan.blueprint||null,rescaleCfg:chatOpts?.rescaleCfg!==false,cfgZeroStar:!!chatOpts?.cfgZeroStar});
   if(job.multi)job.cast=plan.cast;
   const localDb=(typeof db!=='undefined'&&db)?db:{};
   const stacked=[];

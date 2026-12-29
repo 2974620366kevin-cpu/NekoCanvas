@@ -101,7 +101,7 @@ def parse(text, catalog, profiles, pairs):
                 if k == '角色':
                     role_matches.append((m, v))
                     prefix_check = clause[:m.start()].strip()
-                    if re.search(r'([左右])(?:边|侧|方)(?:是|的)?\s*[:：]?$', prefix_check):
+                    if re.search(r'(?:([左右])(?:边|侧|方)|(中间|中央|正中))(?:是|的)?\s*[:：]?$', prefix_check):
                         has_side = True
                 elif k == '互动':
                     has_interaction = True
@@ -144,11 +144,12 @@ def parse(text, catalog, profiles, pairs):
             if kind == '角色':
                 everyone = False
                 current = people.setdefault(value, {'角色':value})
-                side = re.search(r'([左右])(?:边|侧|方)(?:是|的)?\s*[:：]?$', prefix)
+                side = re.search(r'(?:([左右])(?:边|侧|方)|(中间|中央|正中))(?:是|的)?\s*[:：]?$', prefix)
                 if side:
-                    if value in sides and sides[value] != side[1]:
+                    pos_key = side[1] or '中'
+                    if value in sides and sides[value] != pos_key:
                         return {'error':'同一角色指定了两个位置 / Conflicting positions'}
-                    sides[value] = side[1]
+                    sides[value] = pos_key
                     prefix = prefix[:side.start()]
             elif kind == '构图':
                 rest.append(value)
@@ -182,7 +183,7 @@ def parse(text, catalog, profiles, pairs):
     if len(people)>1:
         if any(k in shared for k in PERSON):
             return {'error':'请把服装、动作和表情写在对应人名后 / Write details after each name'}
-        for name in sorted(people, key=lambda n: {'左':-1,'右':1}.get(sides.get(n),0)):
+        for name in sorted(people, key=lambda n: {'左':-1,'中':0,'右':1}.get(sides.get(n),0)):
             rows.append([people[name].get(k,'') for k in PERSON])
     elif people:
         if any(k in shared and shared[k]!=v for k,v in current.items()):

@@ -1,4 +1,5 @@
 """Optional CPU-only caption writer. No server, network or persistent prompt history during inference."""
+import os
 import re
 import threading
 import zipfile
@@ -65,10 +66,10 @@ def infer(folder, size, text, previous=""):
         f = Path(tmp)/'brief.txt'
         f.write_text(prompt, encoding='utf8')
         cmd = [folder/'llama-completion.exe','-m',folder/(size+'.gguf'),'-f',f,
-               '-c','2048','-n','192','-t','6','--temp','0','--seed','17',
+               '-c','2048','-n','192','-t',cpu_threads(),'--temp','0','--seed','17',
                '--no-conversation','--no-display-prompt','--no-warmup','--no-escape','--simple-io','--grammar','root ::= [ -~]+']
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              creationflags=subprocess.CREATE_NO_WINDOW, timeout=100, stdin=subprocess.DEVNULL)
+                              creationflags=subprocess.CREATE_NO_WINDOW, timeout=150, stdin=subprocess.DEVNULL)
         if proc.returncode:
             raise RuntimeError(f'CPU runtime failed ({proc.returncode}): '+proc.stderr.decode('utf8','replace')[-250:])
         raw_out = clean_output(proc.stdout.decode('utf8'))
@@ -80,8 +81,21 @@ def infer(folder, size, text, previous=""):
 
 MODELS = {
     '0.8': (532517120, 'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517'),
-    '2': (1280835840, 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223')
+    '2': (1280835840, 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223'),
+    '4': (2740937888, '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4'),
+    '9': (5680522464, '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8'),
 }
+PREFERRED_ORDER = ('9', '4', '2', '0.8')
+
+
+def cpu_threads():
+    return str(min(12, max(6, (os.cpu_count() or 8) // 2)))
+
+
+def pick_installed(folder, preferred=''):
+    if preferred in MODELS and installed(folder, preferred):
+        return preferred
+    return next((n for n in PREFERRED_ORDER if installed(folder, n)), None)
 ZIP = ('https://github.com/ggml-org/llama.cpp/releases/download/b13517/llama-b13517-bin-win-cpu-x64.zip',
        27718423, 'd8922051ffc4eff0dd0cb9a23d2fb511849cc980c830030008da40e889ddeee3')
 LOCK = threading.Lock()
@@ -112,10 +126,11 @@ def install(folder, size):
                 if Path(name).name == name and (name.endswith('.dll') or name=='llama-completion.exe'):
                     z.extract(name, folder)
         marker.touch()
-    filename = f'Qwen3.5-{size}B-Q4_K_M.gguf?download=true'
+    filename = f'Qwen3.5-{size}B-Q4_K_M.gguf'
     mirrors = (
-        f'https://hf-mirror.com/unsloth/Qwen3.5-{size}B-GGUF/resolve/main/{filename}',
-        f'https://huggingface.co/unsloth/Qwen3.5-{size}B-GGUF/resolve/main/{filename}',
+        f'https://modelscope.cn/models/unsloth/Qwen3.5-{size}B-GGUF/resolve/master/{filename}',
+        f'https://hf-mirror.com/unsloth/Qwen3.5-{size}B-GGUF/resolve/main/{filename}?download=true',
+        f'https://huggingface.co/unsloth/Qwen3.5-{size}B-GGUF/resolve/main/{filename}?download=true',
     )
     last_error = None
     for url in mirrors:
@@ -209,7 +224,7 @@ def extract_aspect(text):
     return aspect, is_avatar, cleaned
 
 
-FRAME = re.compile(r'正面全身|全身照?|鞋子入镜|从头到脚|特写|近景|半身照?|大头照|full[- ]body|close[- ]up|upper body|feet (?:visible|in frame)',re.I)
+FRAME = re.compile(r'(?:要求)?(?:完整)?(?:正面)?全身(?:出现在画面内|都在画面里|出镜|入镜|照)?|露出双脚|看到双脚|看到脚|画出双脚|把脚画出来|双脚入镜|鞋子完整入镜|鞋子入镜|脚也|从头到脚|特写|近景|半身照?|大头照|full[- ]body|close[- ]up|upper body|feet (?:visible|in frame)',re.I)
 TERMS = {
     '书摊在桌上':'one open book lying flat on the table', '书放在桌上':'book on the table',
     '掌心完全贴合':'palms pressed flat against each other', '手指并拢朝上':'straight fingers together pointing up',
@@ -250,12 +265,38 @@ TERMS = {
     '双手挥手':'waving both hands','举起右手':'raising the right hand','举起左手':'raising the left hand',
     '坐着':'seated','站着':'standing','背对镜头':'back to viewer','闭眼':'closed eyes',
     '不要看镜头':'looking away from viewer','看向镜头':'looking at viewer',
-    '跳起来':'jumping, both feet off the ground, knees bent', '跳舞':'dancing, arms extended, mid-step',
-    '坐下':'seated','站起来':'standing upright','蹲下':'squatting with both knees bent',
+    '跳起来':'dynamic mid-air jump, both feet clearly off the ground, knees bent, arms raised cheerfully, hair and clothes floating in air',
+    '跳舞':'graceful mid-dance pose, one foot planted, arms extended elegantly, flowing skirt and hair in motion',
+    '坐下':'seated','站起来':'standing upright','蹲下':'crouching low with both knees bent, heels near ground, full body',
+    '拉小提琴':'playing violin, chin resting on chinrest, left hand on violin neck, right hand drawing bow across strings',
+    '拉大提琴':'seated playing cello, cello braced between knees, left hand on fingerboard, right hand holding bow',
+    '吹长笛':'playing flute, holding silver flute horizontally to lips with both hands',
+    '伸懒腰':'stretching both arms overhead, arching back gently, relaxed posture',
+    '单手插兜':'one hand tucked casually in pocket, other arm relaxed',
+    '整理头发':'tucking loose hair behind one ear with one hand',
+    '撩头发':'brushing loose hair behind one ear with one hand',
+    '单膝跪地':'kneeling on one knee, one foot planted flat on the ground, upright torso',
+    '蹲着逗猫':'crouching low with knees bent, reaching one gentle hand toward a small cat on the ground',
+    '双手合十':'hands clasped together in prayer at chest height, fingers neatly aligned',
+    '双手捧杯':'cupping a warm mug with both hands near chest',
+    '比心':'forming a small heart shape with both hands near chest',
+    '捂脸':'covering blushing cheeks lightly with both hands',
+    '转身回眸':'from behind, torso turned away, looking back over one shoulder toward the viewer',
+    '回头看':'looking back over one shoulder toward the viewer',
+    '举杯':'raising a cup cheerfully in one hand',
+    '看手机':'holding a smartphone and looking down at the screen',
+    '玩手机':'holding a smartphone with both hands and looking at the screen',
     '双手托腮':'both palms supporting cheeks, elbows resting on a table',
     '双手叉腰':'both hands on hips, elbows out','双手抱胸':'arms crossed over chest',
     '手里拿一束花':'holding a bouquet of flowers','背对镜头回头':'looking back over shoulder',
+    '手捧一束向日葵':'holding a bouquet of sunflowers with both hands',
+    '一束向日葵':'bouquet of sunflowers',
+    '手捧一束花':'holding a bouquet of flowers with both hands',
     '跑步':'running, mid stride','坐在长椅上':'seated on a bench','双手比耶':'double peace sign',
+    '亲吻额头':'forehead kiss, kissing on the forehead',
+    '亲额头':'forehead kiss, kissing on the forehead',
+    '亲吻脸颊':'cheek kiss, kissing on the cheek',
+    '亲脸颊':'cheek kiss, kissing on the cheek',
 }
 FIELDS = ('角色','动作','表情','服装')
 MOTION = re.compile(r'弹钢琴|弹吉他|挥手|招手|比耶|看书|撑伞散步|跳舞|跑步|坐着|站着|回眸|转圈')
@@ -265,7 +306,9 @@ CLEAN = re.compile(r'^(?:(?:请|帮我|让她|让他|改为|换成|改成|穿着
 
 def revise_source(original, text, prior, catalog):
     """Replace only recognizable slots, keeping earlier modifiers outside each span."""
-    if not original or not text:
+    # Replacing text in a multi-person sentence can delete an actor or turn
+    # "中间是…" into "挥手是…". Revise the existing cast slots instead.
+    if not original or not text or prior.get('cast'):
         return ''
     text = re.sub(r'[，,]?(?:其他|其它|其余)(?:都)?不变[。]?$', '', text).strip()
     edit = re.fullmatch(r'(?:请)?(?:把|将)?(.+?)(?:换成|改为|变成|改成)(.+?)[。]?',text)
@@ -275,8 +318,6 @@ def revise_source(original, text, prior, catalog):
             old = prior.get('location','')
         if old and not re.fullmatch(r'[左右](?:边|侧)(?:的人)?',old) and original.count(old)==1:
             return original.replace(old,new)
-    if prior.get('cast'):
-        return ''
     fields = prior.get('choices',{})
     for regex,kind,category in [(FRAME,'','构图|镜头|景别'),(MOTION,'动作','动作|姿势'),
                                 (CLOTHES,'服装','衣服|衣着|服装|裙子')]:
@@ -294,7 +335,9 @@ def revise_source(original, text, prior, catalog):
 
 
 EDIT_PREFIX = re.compile(r'^(?:(?:让她|让他|请|改为|变成|换成|改成|换上|穿上|把|给她|动作|姿势|衣服|服装|表情|背景|场景|镜头|光线|氛围|画风|风格|然后|这次|再|只|为|改|：|:|\s))+')
-POSE = re.compile(r'挥手|托腮|叉腰|双手抱胸|跳起来|跳舞|跑步|坐下|站起来|蹲下|比耶|弹奏|琴键|举起|手里拿|双手拿|双手捧|读书|拍照|看手机')
+POSE = re.compile(r'挥手|托腮|叉腰|双手抱胸|跳起来|跳舞|跑步|坐下|站起来|蹲下|比耶|弹奏|琴键|举起|手里拿|双手拿|双手捧|读书|拍照|看手机|拉小提琴|拉大提琴|吹长笛|伸懒腰|插兜|整理头发|撩头发|单膝跪地|蹲着|逗猫|双手合十|捧杯|比心|捂脸|回眸|回头|举杯|碰杯|干杯|拥抱|背靠背|靠肩|自拍|亲吻|接吻|亲脸|吻脸|亲额头|吻额头|公主抱|摸头|贴额头')
+CONTACT_ZH = re.compile(r'亲吻|接吻|吻|拥抱|相拥|抱在一起|抱住|公主抱|贴贴|靠在一起|牵手|挽手|挽着|击掌|碰杯|干杯|摸头|捏脸|靠肩|背靠背|贴额头|额头相贴|共舞|跳舞|共撑|喂|擦泪|互相|彼此|对方')
+FULL_BODY_POSE = re.compile(r'跳起来|跳跃|跃起|起跳|蹲下|蹲着|跪坐|单膝跪地|跨步|跨过|转圈|跳舞|奔跑|跑步|踢腿|滑板|骑自行车|骑车|牵手奔跑')
 PLACE = re.compile(r'海边|沙滩|图书馆|街道|教室|车站|花园|公园|天台|森林|咖啡馆|校园|背景|场景|樱花树下')
 CAMERA = re.compile(r'侧面|正面|背面|俯视|仰视|低角度|高角度|背对镜头|背影|侧脸|广角|远景|景深|虚化|拍摄角度')
 LIGHTING = re.compile(r'光|夕阳|日落|黄昏|清晨|晨光|夜晚|夜色|月光|月色|星空|霓虹|烛光|逆光|柔光|暖色|冷色|阴天|晴天|下雪|飘雪|下雨|细雨|雨天|樱花飘|萤火虫|阴影|光影|氛围|色调')
@@ -476,6 +519,13 @@ SHARED = (
     ('一起看书', r'(?:一起|共同|共用|合|共)(?:低头)?(?:看|读|阅读)(?:着)?(?:同一|一)?本?书|(?:看|读|阅读)着?同一本书|共读一本书'),
     ('双人 · 共撑一把伞', r'(?:一起|共同|共用|合用|共|同)撑着?(?:同一|一)把(?:雨)?伞|(?:共用|合用|共撑|同撑)(?:同一|一)把(?:雨)?伞|一起撑伞|同一把(?:雨)?伞下'),
     ('双人 · 击掌', r'(?:互相|一起)?击掌|(?:两只)?手掌(?:要|在中间|真的|紧紧|必须|互相)*(?:贴在一起|碰在一起|相碰|相贴|相接)|high[ -]five'),
+    ('双人 · 牵手奔跑', r'(?:手牵手|牵着手|牵手)(?:一起)?(?:奔跑|跑步|跑)'),
+    ('双人 · 亲吻', r'(?:互相|轻轻|温柔地?|深情地?|踮脚|弯腰|闭眼)?(?:亲吻|接吻|吻在一起|亲在一起|唇相贴|嘴唇相贴|亲对方|吻对方|亲了对方|吻了对方|kiss(?:ing)?)'),
+    ('双人 · 拥抱', r'(?:紧紧)?(?:拥抱|相拥|抱在一起|互相拥抱|抱住对方)'),
+    ('双人 · 背靠背', r'背靠背(?:站着|坐着|靠着)?'),
+    ('双人 · 干杯碰杯', r'(?:一起|互相)?(?:碰杯|干杯)(?:喝咖啡|喝茶|庆祝)?'),
+    ('双人 · 靠肩小憩', r'头靠(?:在.{0,4})?肩上|靠在(?:对方|她|他|.{1,4})?(?:的)?肩(?:膀)?上|靠肩(?:小憩|休息)?'),
+    ('双人 · 一起自拍', r'(?:一起|合拍|两人)?自拍'),
     ('双人 · 牵手散步', r'(?:手牵手|牵着手|牵手)(?:一起)?(?:走路|散步)?'),
     ('相视而笑', r'相视而笑|对视微笑|对视着笑|相视一笑'),
 )
@@ -509,8 +559,14 @@ def shared_request(source,previous):
             if relation and relation!=name:
                 raise ValueError('这次想先画哪个互动？ / Which interaction should I draw first?')
             relation=name
+            if name=='双人 · 亲吻':
+                if re.search(r'脸颊|脸蛋|亲脸|吻脸',part):
+                    kept.append('cheek kiss, kissing on the cheek')
+                elif re.search(r'额头',part):
+                    kept.append('forehead kiss, kissing on the forehead')
             part=REPLACE.sub('',pattern.sub('',part))
             part=re.sub(r'(?:两个人|她们|他们|两人|一起|共同|正在|要|吧|啊|一下)+$','',part)
+            part=re.sub(r'^(?:的)?(?:脸颊|脸蛋|额头)(?:上)?','',part).strip(' ,，。')
         if part:
             kept.append(part)
     if relation:
@@ -531,19 +587,53 @@ def shared_request(source,previous):
     return relation,'，'.join('both smiling' if p=='笑着' else p for p in kept if p)
 
 
+def _cast_slot(text,names):
+    match=re.search(r'([左右])(?:边|侧|方|面)|中间|中央|正中',text)
+    if not match:
+        return None
+    if match[1]:
+        return 0 if match[1]=='左' else len(names)-1
+    if len(names)!=3:
+        raise ValueError('这张图没有唯一的中间位置，请直接说角色名。')
+    return 1
+
+
+def resolve_followup(brief,prior):
+    """Bind a short singular follow-up only after one unambiguous actor edit."""
+    rows=(prior or {}).get('cast') or []
+    if len(rows) not in (2,3):
+        return brief
+    match=re.match(r'^(?:然后|接着|再|请|帮我|这次|就|我想|能不能)*(只)?(?:让|给|把)?[她他](?!们)(?:的)?',brief.strip())
+    if not match:
+        return brief
+    rest=brief.strip()[match.end():]
+    if (not rest or re.search(r'[左右](?:边|侧|面)|中间|中央|一起|彼此|互相|对方|两人|三人|(?<!其)[他她]|递给|牵手|拥抱|亲吻|击掌',rest)
+            or any(row[0].split(' · ')[-1] in rest for row in rows)):
+        return brief
+    names=[r[0] for r in rows]
+    focus=prior.get('focusRole')
+    if names.count(focus)!=1:
+        raise ValueError('请说左边、中间还是右边，或直接说角色名。' if len(rows)==3
+                         else '请说左边还是右边，或直接说角色名。')
+    slots=('左边','中间','右边') if len(rows)==3 else ('左边','右边')
+    return ('只让' if match[1] else '')+slots[names.index(focus)]+rest
+
+
 def compose(folder,size,brief,parse,catalog,profiles,prior=None):
     if not brief.strip() or len(brief)>600:
         raise ValueError('请用 1–600 字描述画面 / Enter 1–600 characters')
     # Separate explicitly addressed changes before the single-target parser
     # chooses one side. A transfer between people must stay one instruction.
-    if prior and len(prior.get('cast',[]))==2:
+    if prior and len(prior.get('cast',[])) in (2,3):
+        brief=resolve_followup(brief,prior)
         clauses=[p.strip() for p in re.split('[，,；;。]',brief) if p.strip()]
-        addressed=[re.match(r'^(?:请|让|把|给|再|然后|只)*([左右])(?:边|侧|方)',p) for p in clauses]
-        if (2<=len(clauses)<=4 and all(addressed) and len({m[1] for m in addressed})==2
+        addressed=[re.match(r'^(?:请|让|把|给|再|然后|只)*([左右](?:边|侧|方|面)|中间|中央|正中)',p) for p in clauses]
+        if (2<=len(clauses)<=4 and all(addressed) and len({m[1] for m in addressed})>=2
                 and not re.search('递|交给|接过|相互|互相|一起|共用|牵手|击掌|交换|对调',brief)):
             current=prior
             for clause in clauses:
                 current=compose(folder,size,clause,parse,catalog,profiles,current)
+            current.pop('focusRole',None)
             return current
     previous=prior or {}
     excluded=[]
@@ -642,16 +732,26 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
         plan.update(choices=dict(prior['choices']),cast=[list(r) for r in prior['cast']],
                     interaction=prior['interaction'],regional=prior['regional'])
     choices=dict(parsed['choices'])
+    index=None
     if plan['cast'] and not parsed['cast']:
         target=choices.pop('角色',None)
-        side=re.search(r'([左右])(?:边|侧|方)',source)
-        index=(0 if side[1]=='左' else len(names)-1) if side else None
+        index=_cast_slot(source,names) if not parsed.get('interaction') else None
         if target:
+            if index is not None and names[index]!=target:
+                raise ValueError('名字和站位不一致，请直接说要改的角色名。')
             index=names.index(target)
+        if updating and index is None and not parsed.get('interaction'):
+            from pose_edit import ACTION_EN
+            action=EDIT_PREFIX.sub('',source).strip()
+            if action in ACTION_EN or action in ('双手抱胸','双手叉腰','双手比耶'):
+                raise ValueError('请说左边、中间还是右边，或说「三人都」。' if len(names)==3
+                                 else '请说左边还是右边，或说「两人都」。')
         for k in FIELDS[1:]:
             if k not in choices:
                 continue
-            if index is None and not re.search('都|两人|一起|大家',source):
+            if index is None and not re.search('都|两人|三人|一起|大家',source):
+                if len(names)==3:
+                    raise ValueError('请说左边、中间还是右边，或说「三人都」。')
                 raise ValueError('请说左边还是右边，或说「两人都」 / Specify left, right or both')
             val=choices.pop(k)
             for i,row in enumerate(plan['cast']):
@@ -671,12 +771,15 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
     plan['choices'].update(choices)
     positive=re.sub(r'(?:不要|避免|别画|不是|不想要)[^，,。；;]+','',source)
     close=bool(re.search(r'特写|近景|半身|大头照|close.up|upper body',positive,re.I))
-    full=bool(re.search(r'全身|鞋子入镜|脚也|从头到脚|full.body',positive,re.I))
+    full=bool(re.search(r'全身|鞋子入镜|露出双脚|看到双脚|看到脚|画出双脚|把脚画|双脚入镜|脚也|从头到脚|full[- ]body',positive,re.I))
     if close and full:
         raise ValueError('请在特写和全身中选一个 / Choose close-up or full body')
-    framing='full body, feet in frame' if full else ('upper body' if '半身' in positive else 'close-up') if close else ('close-up portrait, head and shoulders, centered face' if is_avatar else '')
+    framing='full body, wide shot, head to toe, feet in frame' if full else ('upper body' if '半身' in positive else 'close-up') if close else ('close-up portrait, head and shoulders, centered face' if is_avatar else '')
     if '正面全身' in source:
         framing='front view, '+framing
+    if not close and not full and not is_avatar and not framing and (not updating or FULL_BODY_POSE.search(positive)) and (
+            FULL_BODY_POSE.search(positive) or parsed.get('interaction') == '双人 · 牵手奔跑'):
+        framing='full body, wide shot, feet in frame'
     if zoom_out and not framing:
         framing='medium shot, waist up, room above heads'
     if prior and not framing and (updating or prior.get('framing','').startswith('close-up portrait')):
@@ -706,7 +809,9 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
             elif joint and re.search('改为|改成|换成',source):
                 plan['interaction']='各自动作'
     if updating:
-        raw=re.sub(r'^(?:让)?(?:左边|右边|左侧|右侧)(?:的)?(?:人|角色|女孩|她)?','',raw)
+        raw=re.sub(r'^(?:让)?(?:[左右](?:边|侧|方|面)|中间|中央|正中)(?:的)?(?:那个人|人|角色|女孩|她)?','',raw)
+        if index is not None and raw.strip() in ('也','也要','也来','也让'):
+            raw=''
     import qwen_bridge
     subject_details=dict(prior.get('subjectDetails',{})) if updating else {}
     if updating and plan['cast']:
@@ -723,7 +828,8 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
     if installed(folder,size) and raw.strip():
         cjk_count=len(re.findall(r'[\u3400-\u9fff]',raw))
         if not updating and len(plan['cast'])>=2 and cjk_count>=4 and (
-                plan['interaction'] not in JOINT_ACTIONS or CLOTHES.search(source) or '穿' in source):
+                plan['interaction'] not in JOINT_ACTIONS or plan['interaction']=='双人 · 亲吻'
+                or CLOTHES.search(source) or '穿' in source):
             mapping,replacements=_role_alias_map(cast_roles,catalog,profiles)
             # Use original Chinese `source` (not stripped `raw`) so Qwen sees which details belong to which character
             token_text=source
@@ -740,11 +846,13 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
             active_tokens=[tok for tok in ('Alice','Bella','Cara','Diana') if tok in mapping][:len(plan['cast'])]
             if active_tokens and used_tokens:
                 try:
-                    decomp=qwen_bridge.decompose_group(folder,size,token_text,active_tokens)
+                    decomp=qwen_bridge.sanitize_decomp(source, qwen_bridge.decompose_group(folder,size,token_text,active_tokens))
                     rev_role={tok:role for role,tok in zip(cast_roles,('Alice','Bella','Cara','Diana'))}
                     layers={}
                     if decomp['scene'] and '场景' not in plan['choices']:
                         layers['场景']=decomp['scene']
+                    if decomp.get('lighting'):
+                        layers['光线']=decomp['lighting']
                     inter=decomp['interaction']
                     if inter:
                         for tok,tag in mapping.items():
@@ -763,10 +871,30 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
                         if inter:
                             layers['互动']=inter
                         # Preserve explicit scene/sky/lighting phrases (e.g. 烟花夜空) that decompose_group may omit.
+                        light_blob = ' '.join((layers.get('光线', ''), layers.get('场景', ''))).lower()
+                        _light_cov = (
+                            (('夕阳', '黄昏', '日落'), r'sunset|dusk|golden'),
+                            (('逆光',), r'backligh|rim light'),
+                            (('烟花',), r'firework'),
+                            (('夜空', '星空'), r'night sky|starry'),
+                            (('月光',), r'moonlight'),
+                            (('飘雪', '下雪'), r'snow'),
+                            (('细雨', '下雨'), r'rain'),
+                            (('萤火虫',), r'firefl'),
+                            (('霓虹',), r'neon'),
+                            (('烛光',), r'candle'),
+                        )
                         for term_zh, term_en in TERMS.items():
                             if term_zh in raw and term_en.lower() not in str(layers).lower():
                                 if any(k in term_zh for k in ('烟花', '夜空', '星空', '夕阳', '逆光', '月光', '飘雪', '细雨', '萤火虫', '霓虹', '烛光')):
+                                    covered = any(
+                                        any(k in term_zh for k in keys) and re.search(pat, light_blob)
+                                        for keys, pat in _light_cov
+                                    )
+                                    if covered:
+                                        continue
                                     layers['光线'] = ', '.join(dict.fromkeys(filter(None, (layers.get('光线', ''), term_en))))
+                                    light_blob += ' ' + term_en.lower()
                     elif inter and qwen_bridge.is_joint_interaction(inter):
                         layers['互动']=inter
                         plan['regional']=False
@@ -775,6 +903,9 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
                         if len(plan['cast'])==2 and (all(mapping[t].lower() in inter.lower() for t in active_tokens)
                                 or re.search(r'递给|递一|送给|接过|交给|帮.+戴|替.+戴',source)):
                             plan['regional']=False
+                    elif len(plan['cast'])==3 and sum(1 for v in subject_details.values() if v)>=2:
+                        # Use 3-person overlapping soft_regional_anchor instead of hard non-overlapping thirds.
+                        plan['regional']=False
                     elif sum(1 for v in subject_details.values() if v)>=2:
                         plan['regional']=True
                     if not layers and not subject_details:
@@ -787,7 +918,7 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
             attr_hits=sum(1 for pat in (CLOTHES,POSE,PLACE,LIGHTING) if pat.search(raw))
             if attr_hits>=2:
                 try:
-                    decomp=qwen_bridge.decompose_solo(folder,size,raw)
+                    decomp=qwen_bridge.sanitize_decomp(source, qwen_bridge.decompose_solo(folder,size,raw))
                     layers={}
                     if decomp['pose'] and '动作' not in plan['choices']:
                         layers['动作']=decomp['pose']
@@ -795,6 +926,8 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
                         layers['服装']=decomp['outfit']
                     if decomp['scene'] and '场景' not in plan['choices']:
                         layers['场景']=decomp['scene']
+                    if decomp.get('lighting'):
+                        layers['光线']=decomp['lighting']
                     if not layers:
                         layers=None
                 except ValueError as exc:
@@ -802,8 +935,7 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
                         raise
                     layers=None
         elif updating and len(plan['cast'])>=2 and cjk_count>=2:
-            side_m=re.search(r'([左右])(?:边|侧|方)',source)
-            target_idx=(0 if side_m[1]=='左' else len(plan['cast'])-1) if side_m else None
+            target_idx=index
             if target_idx is None:
                 for i,role in enumerate(cast_roles):
                     label=role.split(' · ')[-1]
@@ -816,7 +948,9 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
                 # Translate the replacement only. The part before 换成 can be
                 # a rejected garment, not a second garment to wear underneath.
                 target_raw=re.sub(r'^[^，,。]+?(?:换成|改成|改为|换为|变成)', '',raw)
-                cue=residual(folder,size,target_raw,cast_roles,catalog,profiles)
+                from pose_edit import ACTION_EN
+                cue=ACTION_EN.get(EDIT_PREFIX.sub('',target_raw).strip()) or residual(
+                    folder,size,target_raw,cast_roles,catalog,profiles)
                 if cue:
                     new_parts=qwen_bridge.subject_parts(cue)
                     row=plan['cast'][target_idx]
@@ -833,9 +967,22 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
         unique_artists = list(dict.fromkeys(artist_tags))[:2]
         plan['choices'].pop('画风', None)
         layers['画风'] = unique_artists[0] if len(unique_artists) == 1 else f'using artist {unique_artists[0]} and {unique_artists[1]}'
-    detail=', '.join(dict.fromkeys(v.strip(' .,;') for v in layers.values() if v and v.strip(' .,;')))
     plan['layers']=layers
     plan['subjectDetails']=subject_details
+    if updating and cast_roles and not parsed.get('interaction'):
+        if index is not None:
+            plan['focusRole']=cast_roles[index]
+        elif (prior.get('focusRole') in cast_roles and not parsed.get('cast')
+              and not re.search('她们|他们|一起|两人|三人|都|大家|所有人',source)
+              and plan['cast']==prior['cast'] and subject_details==prior.get('subjectDetails',{})):
+            plan['focusRole']=prior['focusRole']
+    if source and not updating:
+        qwen_bridge.rescue_missing_semantics(source, plan)
+        layers = plan['layers']
+    elif source and updating and any(k in source for k in ('烟花', '星空', '夜空', '逆光', '月光', '飘雪', '细雨', '樱花飘落')):
+        qwen_bridge.rescue_missing_semantics(source, plan)
+        layers = plan['layers']
+    detail=', '.join(dict.fromkeys(v.strip(' .,;') for v in layers.values() if v and v.strip(' .,;')))
     if updating and not any(k in choices for k in ('场景','画风')) and (
         layers.get('场景') == (prior.get('layers') or {}).get('场景')
         and layers.get('光线') == (prior.get('layers') or {}).get('光线')
@@ -857,7 +1004,9 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
         found=re.search(r'(?:换成|改成|改为|变成)([^，,。]+)',text)
         if found:
             plan['location']=found[1]
-    if qwen_bridge.shared_table(plan):
+    if len(plan['cast'])==2 and CONTACT_ZH.search(source) and not INDEPENDENT.search(source):
+        plan['regional']=False
+    if qwen_bridge.shared_table(plan) or qwen_bridge.independent_trio(plan):
         plan['regional']=False
     elif updating and (prior.get('blueprint') or {}).get('layout') and plan['interaction']=='各自动作' and not layers.get('互动'):
         plan['regional']=True

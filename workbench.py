@@ -250,6 +250,7 @@ class Desktop(PackLibrary):
             style=style,
             loras=clean_loras,
             rescaleCfg=bool(data.get('rescaleCfg', True)),
+            cfgZeroStar=bool(data.get('cfgZeroStar', False)),
             autoHand=bool(data.get('autoHand', False)),
             quality=quality,
             aspect=aspect,
@@ -390,7 +391,8 @@ class Desktop(PackLibrary):
                 return dict(error=str(exc),localOnly=True)
         import local_writer as writer
         folder=a.INSTALL/'NekoCanvas-AI'
-        size=next((n for n in ('2','0.8') if writer.installed(folder,n)),None)
+        pref_size=studio.read_json(PREFS,{}).get('writerModel','')
+        size=writer.pick_installed(folder,pref_size)
         if not size:
             return dict(missing=True)
         if not writer.LOCK.acquire(False):
@@ -439,8 +441,21 @@ class Desktop(PackLibrary):
         import vision
         import local_writer as writer
         folder=a.INSTALL/'NekoCanvas-AI'
+        pref_size=studio.read_json(PREFS,{}).get('writerModel','')
         return dict(vision=vision.ready(folder),ready=[n for n in writer.MODELS if writer.installed(folder,n)],
+                    active=writer.pick_installed(folder,pref_size),
                     busy=writer.LOCK.locked(),progress=writer.progress)
+
+    def writer_select(self,size):
+        import local_writer as writer
+        if size not in writer.MODELS:
+            raise ValueError('Unknown model')
+        folder=a.INSTALL/'NekoCanvas-AI'
+        with self._lock:
+            prefs=studio.read_json(PREFS,{})
+            prefs['writerModel']=size
+            studio.write_json(PREFS,prefs)
+        return dict(active=writer.pick_installed(folder,size))
 
     def writer_run(self,size,text,install=False):
         import local_writer as writer
@@ -685,7 +700,7 @@ class Desktop(PackLibrary):
         try:
             settings=dict(splits=d.get('splits',[]) if cast else [],mode=d['mode'],preset=d['preset'],regional=d['regional'],enhance=d['enhance'],
                           face=d['face'],hand=d['hand'],export=d['export'],aspect=d.get('aspect',''),lora=d['pack'] or '关闭',
-                          loras=d.get('loras') or [],rescaleCfg=d.get('rescaleCfg',True),
+                          loras=d.get('loras') or [],rescaleCfg=d.get('rescaleCfg',True),cfgZeroStar=d.get('cfgZeroStar',False),
                           strength=d['strength'],trigger=d['trigger'],ref_mode=d['refMode'],fidelity=d['fidelity'])
             bindings=studio.read_json(a.BINDINGS,{})
             edit=d.get('localEdit')
@@ -720,7 +735,7 @@ class Desktop(PackLibrary):
                         selected_role=fragments.get('角色'),preset=d['preset'],regional=d['regional'],splits=settings['splits'],enhance=d['enhance'],repairs=repairs,
                         reference=ref,reference_mode=a.REFERENCE_MODES[d['refMode']],focus=d.get('focus'),
                         fidelity=a.FIDELITY[d['fidelity']],face_bindings=faces,lora=d['pack'],strength=d['strength'],
-                        loras=d.get('loras') or (),rescale_cfg=d.get('rescaleCfg',True),
+                        loras=d.get('loras') or (),rescale_cfg=d.get('rescaleCfg',True),cfg_zero_star=d.get('cfgZeroStar',False),
                         extra_negative=d.get('negativeExtra',''),trigger=d['trigger'] if d['pack'] else '',export_size=SIZES[d['export']],compiled=recipe['compiled'],
                         aspect=d.get('aspect',''),blueprint=d.get('blueprint'),
                         on_prompt=lambda pos,neg:recipe.update(positive=pos,negative=neg),
@@ -750,9 +765,11 @@ class Desktop(PackLibrary):
                                 bp['anchor_end']=repair_patch.get('anchor_end',0.58)
                                 bp['region_strength']=repair_patch.get('region_strength',bp.get('region_strength',0.38))
                                 cues=repair_patch.get('regional_cues',{})
-                                if cues and len(bp.get('region_prompts',[]))==2:
+                                slots=tuple(bp.get('region_prompts') or ())
+                                if cues and len(slots) in (2,3):
+                                    sides=('left','center','right') if len(slots)==3 else ('left','right')
                                     bp['region_prompts']=[', '.join(filter(None,[cues.get(side),description]))
-                                        for side,description in zip(('left','right'),bp['region_prompts'])]
+                                        for side,description in zip(sides,slots)]
                                 next_regional=d['regional'] if repair_patch.get('regional') is None else bool(repair_patch['regional'])
                                 d=dict(d,blueprint=bp,regional=next_regional,
                                        negativeExtra=', '.join(filter(None,[d.get('negativeExtra'),repair_patch.get('negative_add')])))
@@ -796,7 +813,7 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v2.6.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v2.7.0',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
         if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:
