@@ -481,7 +481,7 @@ def _join_unique(*parts):
 # phrase. Separate replaceable traits without asking the LLM to rewrite
 # unchanged people, and keep unclassified details such as a hair clip.
 _WEAR = re.compile(r'\b(?:shirt|t-shirt|blouse|sweater|cardigan|coat|hoodie|jacket|dress|gown|skirt|shorts|trousers|pants|uniform|suit|kimono|yukata|outfit|clothes|costume|vest|jeans|hakama|pinafore|sweatshirt|overalls|blazer|windbreaker|scarf)\b',re.I)
-_EXPR = re.compile(r'\b(?:smil\w*|laugh\w*|blush\w*|wink\w*|frown\w*|eyes (?:closed|shut)|closed eyes|tearful|serious|happy|shy|angry|expression)\b',re.I)
+_EXPR = re.compile(r'\b(?:smil\w*|laugh\w*|blush\w*|wink\w*|frown\w*|eyes (?:closed|shut|open)|(?:closed|open) eyes|tearful|serious|happy|shy|angry|expression)\b',re.I)
 _POSE = re.compile(
     r'\b(?:head bowed|head lowered|bowed head|hands$|(?:left|right) hand (?:on|drawing|strumming)|extending)\b|'
     r'\b(?:read\w*|waving|wave|waves|holds?|holding|carrying|carry|walking|walks?|running|sitting|'
@@ -524,6 +524,19 @@ def merge_detail(old, new='', replace=()):
 def independent_trio(plan):
     return (len(plan.get('cast',()))==3 and plan.get('interaction')=='各自动作'
             and not (plan.get('layers') or {}).get('互动'))
+
+
+def shared_portrait(plan):
+    """Use overlapping regions for two people posing together for the camera."""
+    rows=plan.get('cast') or []
+    if (len(rows)!=2 or plan.get('interaction')!='各自动作'
+            or (plan.get('layers') or {}).get('互动')):
+        return False
+    details=plan.get('subjectDetails') or {}
+    cues=[details.get(row[0],'') for row in rows]
+    return (bool(re.search(r'\b(?:upper body|portrait|waist[- ]up|bust shot)\b',plan.get('framing') or '',re.I))
+            and all(re.search(r'\b(?:facing (?:front|forward)|looking at (?:the )?(?:camera|viewer)|front view)\b',cue,re.I)
+                    for cue in cues))
 
 
 def shared_table(plan):
@@ -879,6 +892,32 @@ def _clean_scene_text(text, multi=False):
     return val.strip(' .,;')
 
 
+def ground_actions(source, layers, multi):
+    """Distinguish descriptions of a hairstyle or held prop from a new action."""
+    # A global rewrite can transfer a prop or pose to the other person.
+    if multi or re.search('两[人位个]|双人|多人|他们|她们|三[人位个]|左边.{0,60}右边',source):
+        return
+    hair = re.search(r'扎(?:着|了)?(?:一个)?(高|低)?马尾', source)
+    static = hair and not re.search('(?:正在|抬手|双手|用手|把头发)[^，。；]{0,6}扎|扎起|梳理', source)
+    bouquet = re.search(r'(?:捧|抱|拿|握|手持)[^，,。；;]{0,10}花束', source)
+    holding = bouquet and not re.search('递|赠|送给|接过|献给|交给|交换',source)
+    def clean(text):
+        if static:
+            style = {'高':'high ponytail','低':'low ponytail',None:'ponytail'}[hair[1]]
+            text = re.sub(r'\btying (?:up )?(?:(?:her|his|own) )?hair(?: (?:up )?into (?:a )?(?:high |low )?ponytail)?\b',style,text,flags=re.I)
+        if holding:
+            verb = 'cradling' if bouquet[0].startswith('抱') else 'holding'
+            text = re.sub(r'\b(?:giving|offering|handing over)\b(?=[^,.;]{0,32}\bbouquet\b)',verb,text,flags=re.I)
+        return text
+    for key in ('动作','服装','other','互动'):
+        if layers.get(key):
+            layers[key]=clean(layers[key])
+    if (re.search('奔跑|跑着|跑步',source)
+            and not re.search('停下|停止|不跑|不再?奔跑|跑步[机鞋服场道]',source)
+            and not re.search(r'\b(?:run|runs|running|sprinting|jogging)\b',' '.join(map(str,layers.values())),re.I)):
+        layers['动作']=_join_unique(layers.get('动作',''),'running mid-stride')
+
+
 def rescue_missing_semantics(source, plan):
     """Ensure high-salience props, lighting, sky, and camera cues from Chinese source survive Qwen decomposition."""
     if not source or not plan:
@@ -890,6 +929,7 @@ def rescue_missing_semantics(source, plan):
     )
     layers = dict(plan.get('layers') or {})
     multi = bool(plan.get('cast'))
+    ground_actions(positive_src, layers, multi or bool((plan.get('choices') or {}).get('动作')))
     if layers.get('场景'):
         cleaned_scene = _clean_scene_text(layers['场景'], multi=multi)
         if cleaned_scene:

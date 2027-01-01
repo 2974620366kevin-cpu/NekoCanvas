@@ -14,7 +14,31 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 
 ![NekoCanvas 2.3](docs/studio23.png)
 
-### 2.7 · Follow-up edits with multiple characters
+### 2.8.1 · Hold a bouquet and wave
+
+Use Fine mode with automatic or portrait framing. Try this Chinese prompt and follow-up in chat.
+
+> 海边木栈道上，一位银发女孩穿浅蓝牛仔外套和白色长裙，右手抱着一只橘猫，左手挥手，全身入镜。
+>
+> 背景换成图书馆，其他不变。
+
+The character holds an orange cat in her right arm and waves with her left. The next turn moves her to a library. The optional pose model also supports a bouquet. Specify both hands from the character’s perspective. A new background regenerates the image, so fingers, eyes and clothing can change. To resume an interrupted Python download, choose the same install folder.
+
+### 2.8 · Start from an image
+
+Open **Image to prompt** in the sidebar or from a gallery image. Pick, drop or paste a PNG, JPEG or WebP. Images stay local. Drop and paste accept up to 20 MB. All inputs are limited to 32 megapixels.
+
+- **Automatic recovery** reads supported ComfyUI and A1111 prompts, negative prompts and seeds when available. Complex graphs may be incomplete. Select **Full** to analyze pixels instead.
+- **Visual analysis** uses the optional local Qwen vision component. Choose English, bilingual or focus on style, clothing, action, scene or framing. Check details before drawing. The model cannot recover missing seeds. Edit the text or type a change and click **Revise**.
+- **Draw** with Anima or MOSS from the edited text. This creates a new composition. Sending text to chat uses the existing Anima studio.
+
+- **Bilingual** translates the local English observation, reusing the Full result when available. Check the summary before drawing.
+- **MOSS Image Edit** is suited to outfit, lighting or background changes. Open Edit image below a chat picture or select MOSS Image Edit in the prompt window. Enter just the change. The optional adapter needs another 284 MiB. Edits save a new picture and may affect faces or framing.
+- **Local edits** let you change a pose or expression, or clear a book after a supported reading pose. Use Edit locally in original chat to review the source number and instruction before sending. Imported pictures have no linked chat.
+
+**Optional MOSS-Image** requires recent ComfyUI with the moss_image encoder. The installer downloads about 13 GB of weights with resume and SHA-256 checks. Start with Preview on 8 GB VRAM and 16 GB RAM. Vision and MOSS jobs run separately. This text-to-image mode does not use Anima add-ons, region controls or inpainting. See the [Comfy guide](https://docs.comfy.org/tutorials/image/moss-image/moss-image).
+
+### Follow-up edits with multiple characters
 
 | Try this in chat | What happens |
 | --- | --- |
@@ -24,7 +48,7 @@ Local on Windows　 · 　No generation API key　 · 　[MIT license](LICENSE)
 | 让左边的祥子闭眼，右边不变 | Close Sakiko’s eyes while retaining the previous edit on the right. |
 | 把背景换成图书馆 | Redraw the scene in a library using the updated descriptions. The composition may change. |
 
-The first local edit offers to download about 24 MB of face and hand detectors and install ONNX Runtime if necessary. Images stay on this device. Specify one person at a time. Overlap or unclear faces can prevent detection. Pixels outside the mask stay unchanged. Hair, expressions and nearby objects inside the mask can change. Drag the comparison slider to inspect the result.
+The first local edit offers to download about 24 MB of face and hand detectors and install ONNX Runtime if necessary. Local mode keeps images on this device. External mode sends prompts and any required reference, edit or pose images to the selected server. Connect only to a trusted server. Specify one person at a time. Overlap or unclear faces can prevent detection. Pixels outside the mask stay unchanged. Hair, expressions and nearby objects inside the mask can change. Drag the comparison slider to inspect the result.
 
 - **Styles and add-ons**　Pick a built-in style or stack up to three LoRAs. Import reads trigger words offline and screens for known incompatible architectures. Check the author's compatibility notes. Explicit metadata lookup sends the file's SHA-256 digest to Civitai.
 - **Downloads**　The library offers ModelScope, HF Mirror and international sources. Local Qwen weights can use a mirror or Hugging Face. Fine mode enables RescaleCFG by default. You can turn it off in chat preferences.
@@ -120,11 +144,11 @@ In Group mode open **Layout**, drag portraits to swap people, then move dividers
 Pick a solo character, open **Fitting room** and choose up to four looks. Render a set using one seed. It keeps your prompt, scene, pose and active add-on. Clear any reference and remove conflicting clothing descriptions first. The trials use Turbo when available, skip enhancement and save to Gallery. **Use outfit** copies the outfit and seed to your draft. Faces and poses may vary. Preview results remain available in the fitting room during the session.
 
 
-## 2.7.0 · Installation and upgrades
+## 2.8.1 · Installation and upgrades
 
-**For the 2.7 source on this page**, choose **Download source**, extract the archive and run **Start-NekoCanvas.bat**. The setup wizard can install the runtime and models.
+**For the 2.8 source on this page**, choose **Download source**, extract the archive and run **Start-NekoCanvas.bat**. The setup wizard can install the runtime and models.
 
-**For stable builds**, use the version listed under **Download stable**. Extract the entire package (for example **NekoCanvas-v2.7.0.zip**) and run **NekoCanvas.exe** or **Start-NekoCanvas.bat**. The unsigned launcher needs its accompanying files. You can create a desktop shortcut in Settings.
+**For stable builds**, use the version listed under **Download stable**. Extract the entire package (for example **NekoCanvas-v2.8.1.zip**) and run **NekoCanvas.exe** or **Start-NekoCanvas.bat**. The unsigned launcher needs its accompanying files. You can create a desktop shortcut in Settings.
 
 **Upgrading from 1.3 or a preview** · Close NekoCanvas. Extract into a new directory and keep your previous copy. To preserve settings, copy local.json, preferences.json, custom-presets.json, anima-characters.json, favorites.json, covers.json, bindings.json, draft.json and pack-library.json if present. If local.json has no output setting, copy the generated folder too. Keep your old runtime and reselect it if necessary. The app never needs your GitHub password.
 
@@ -149,13 +173,29 @@ Automatic setup targets Windows 10/11 x64 with an NVIDIA GPU, compute capability
 | --- | ---: | --- |
 | Turbo + text encoder + VAE | 5.63 GB | Included for previews |
 | Chinese translation | +0.32 GB | Write descriptions in Chinese |
-| Aesthetic | +4.18 GB | Fine illustrations |
+| Aesthetic | +4.23 GB | Fine illustrations |
+
+**Two-person chat poses** · In Fine mode with automatic framing, try “音乐教室里，左边丰川祥子闭眼拉小提琴，右边千早爱音举起自己的左手挥手”. Positions are screen-relative. Hands are relative to the person. Only specific Chinese requests are recognized, including guitar or violin plus a wave with a specified hand, and standing hugs between two selected characters.
+
+**One prop per person** · Try “庭院桌旁，左边的女孩双手抱着一束向日葵，右边的女孩双手捧着热茶” for sunflowers on the left and hot tea on the right. Name each side and describe its action. The two-handed pose works best with one distinct prop per person. Shared props, handoffs and multiple items per person are outside its scope. Check the hands and who holds each item.
+
+The Fine installer optionally fetches the [toyxyz pose model](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite) (51 MB, [upstream terms](https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md)). Existing installations can place `anima_3dpose_outline_7000.safetensors` in ComfyUI's `models/model_patches/` and restart ComfyUI. Requires the built-in `AnimaLLLiteApply` node and SciPy. Text guidance remains available without these components. Shared umbrellas, reference and local edits, previews, and HD refinement skip pose control. Duets require landscape framing, while the single-person poses above require portrait framing. Facial details and hand anatomy can still vary.
 
 Runtime downloads are additional. To retry or add options, open **Setup-NekoCanvas.bat** and choose the same parent folder. Model downloads resume where supported and are verified with SHA-256. Check `NekoCanvasRuntime/installation.log` and the console if setup fails. Install [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/) if missing. Follow local script policies on managed devices.
 
-### Already running ComfyUI?
+### Already running ComfyUI or using an AMD GPU?
 
-Select **Use existing ComfyUI** and point to the folder containing `main.py` and `.venv/Scripts/pythonw.exe`. Embedded Python distributions need a separate virtual environment. Check filenames against [models.json](models.json) under ComfyUI/models. The launcher offers to install missing UI dependencies. The [Chinese manual](README.md) includes manual setup commands and advanced tools.
+**Windows 11 / RX 6750 XT** · First generate an Anima image in ComfyUI. Keep it running, open `Setup-NekoCanvas.bat` from the extracted release, choose **External URL (AMD)**, enter the server root (often `http://127.0.0.1:8188`) and click **Test and connect**. The check verifies connectivity. You also need the Anima model, text encoder and VAE. The RX 6750 XT has not been hardware-tested. AMD driver and inference stack installation remain manual.
+
+The launcher sets a process-only PowerShell policy for the bundled scripts. It leaves the global policy unchanged. Run only trusted releases. Prompts and input images go to the configured server.
+
+Automatic setup targets Windows x64 + NVIDIA (compute 7.5+, driver 580+). For AMD GPUs (ROCm / ZLUDA / DirectML), ComfyUI Portable (`python_embeded`), Desktop, or WSL2:
+
+- Select **Use existing ComfyUI** and point to a folder containing `main.py` (`.venv` and `python_embeded` are auto-detected, or you can pick `python.exe` manually). Optional `local.json` keys: `comfy_python`, `comfy_args` (e.g. `["--lowvram"]`), and `comfy_env`.
+- Or select **External URL (AMD)** to connect to an already-running ComfyUI server (e.g. `http://127.0.0.1:8188`). NekoCanvas stages images via HTTP `/upload/image` and fetches outputs via `/view` using a lightweight UI-only Python runtime (`external_comfy: true`, `comfy_url`, `ui_python`).
+- To download only verified Anima models into an existing ComfyUI folder, run: `python installer.py <ComfyUI_Dir> --models-only [--fine] [--chinese]`.
+
+The [Chinese manual](README.md) includes manual setup commands and advanced tools.
 
 ## Make a personal card
 

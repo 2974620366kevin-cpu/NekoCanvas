@@ -622,6 +622,11 @@ def resolve_followup(brief,prior):
 def compose(folder,size,brief,parse,catalog,profiles,prior=None):
     if not brief.strip() or len(brief)>600:
         raise ValueError('请用 1–600 字描述画面 / Enter 1–600 characters')
+    if prior and (prior.get('blueprint') or {}).get('duet_control'):
+        from duet_control import replace_pair
+        replacement = replace_pair(brief,prior,catalog,profiles)
+        if replacement:
+            return replacement
     # Separate explicitly addressed changes before the single-target parser
     # chooses one side. A transfer between people must stay one instruction.
     if prior and len(prior.get('cast',[])) in (2,3):
@@ -967,6 +972,14 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
         unique_artists = list(dict.fromkeys(artist_tags))[:2]
         plan['choices'].pop('画风', None)
         layers['画风'] = unique_artists[0] if len(unique_artists) == 1 else f'using artist {unique_artists[0]} and {unique_artists[1]}'
+    if updating and ('场景' in choices or re.search('背景|场景|地点',text)) and layers.get('动作'):
+        # The writer sometimes repeats the old location inside an action.
+        old_scene=(prior.get('layers') or {}).get('场景','').lower()
+        def remove_location(match):
+            place=match[2].strip().lower()
+            return match[1] if place and place in old_scene else match[0]
+        layers['动作']=re.sub(r'\b(standing|walking|sitting) (?:on|in|at|by) (?:a |the )?([^,.;]+)',
+                            remove_location,layers['动作'],flags=re.I)
     plan['layers']=layers
     plan['subjectDetails']=subject_details
     if updating and cast_roles and not parsed.get('interaction'):
@@ -1006,9 +1019,11 @@ def compose(folder,size,brief,parse,catalog,profiles,prior=None):
             plan['location']=found[1]
     if len(plan['cast'])==2 and CONTACT_ZH.search(source) and not INDEPENDENT.search(source):
         plan['regional']=False
-    if qwen_bridge.shared_table(plan) or qwen_bridge.independent_trio(plan):
+    if qwen_bridge.shared_table(plan) or qwen_bridge.independent_trio(plan) or qwen_bridge.shared_portrait(plan):
         plan['regional']=False
     elif updating and (prior.get('blueprint') or {}).get('layout') and plan['interaction']=='各自动作' and not layers.get('互动'):
         plan['regional']=True
     plan['blueprint']=qwen_bridge.build_blueprint(plan,catalog,profiles)
+    from duet_control import annotate
+    annotate(plan,plan['source'],prior,text)
     return plan

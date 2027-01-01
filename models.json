@@ -1,4 +1,11 @@
 {
+  "duet": {
+    "repo": "toyxyz/Anima_ControlNet-LLLite",
+    "revision": "37f3a4b6574f1dce3dfe3b5440285a39b11b3d8d",
+    "file": "anima_3dpose_outline_7000.safetensors",
+    "size": 51133584,
+    "sha256": "8e2c90505c4363f74ea2deef427dd3b3f8e91ec41c40ab1955f18040fc15b708"
+  },
   "repo": "circlestone-labs/Anima",
   "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
   "files": [

@@ -35,8 +35,91 @@ LOG = OUTPUT / "comfyui.log"
 REFERENCE_INPUT = OUTPUT.parent / ".anima-reference-input"
 CHARACTER_LIBRARY = Path(__file__).resolve().with_name("anima-characters.json")
 PORT = int(settings.get("port", 8192))
-ADDRESS = f"http://127.0.0.1:{PORT}"
+EXTERNAL_COMFY = bool(settings.get("external_comfy", False))
+COMFY_URL = str(settings.get("comfy_url") or "").strip().rstrip("/")
+ADDRESS = COMFY_URL if EXTERNAL_COMFY and COMFY_URL else f"http://127.0.0.1:{PORT}"
 TRANSLATOR = INSTALL / "prompt-translation" / "opus-mt-zh-en"
+
+
+def ai_dir():
+    """Return writable NekoCanvas-AI directory even when connected to an external ComfyUI."""
+    if not EXTERNAL_COMFY and INSTALL.is_dir():
+        return INSTALL / "NekoCanvas-AI"
+    return OUTPUT.parent / "NekoCanvas-AI"
+
+
+def resolve_comfy_python(install=None, cfg=None):
+    """Locate the Python executable for a local ComfyUI install (.venv or python_embeded)."""
+    base = Path(install) if install is not None else INSTALL
+    conf = settings if cfg is None else cfg
+    candidates = []
+    explicit = str((conf or {}).get("comfy_python") or "").strip()
+    if explicit:
+        candidates.append(Path(explicit))
+    candidates.extend([
+        base / ".venv" / "Scripts" / "python.exe",
+        base.parent / "python_embeded" / "python.exe",
+        base / "python_embeded" / "python.exe",
+    ])
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    raise RuntimeError(
+        "未找到 ComfyUI 的 Python 解释器（已检查 comfy_python、.venv 和 python_embeded），"
+        "请重新接入或在 local.json 中指定 comfy_python。"
+    )
+
+
+def upload_image(path, subfolder="nekocanvas"):
+    """Upload an image to ComfyUI's /upload/image endpoint (for external ComfyUI instances)."""
+    import uuid
+
+    path = Path(path)
+    boundary = uuid.uuid4().hex
+    parts = []
+    for name, value in (("subfolder", subfolder), ("overwrite", "true"), ("type", "input")):
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
+        )
+    parts.append(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{path.name}"\r\n'
+        f"Content-Type: image/png\r\n\r\n".encode("utf-8")
+        + path.read_bytes()
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    req = Request(
+        f"{ADDRESS}/upload/image",
+        data=b"".join(parts),
+        method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    with urlopen(req, timeout=30) as response:
+        info = json.loads(response.read().decode("utf-8"))
+    sub = info.get("subfolder") or ""
+    return f"{sub}/{info['name']}" if sub else info["name"]
+
+
+def model_available(kind, name):
+    """Inspect the server that will actually run this workflow."""
+    if not EXTERNAL_COMFY:
+        return (INSTALL / "models" / kind / name).is_file()
+    route_map = {
+        "diffusion_models": ("/object_info/UNETLoader", "UNETLoader", "unet_name"),
+        "loras": ("/object_info/LoraLoader", "LoraLoader", "lora_name"),
+        "text_encoders": ("/object_info/CLIPLoader", "CLIPLoader", "clip_name"),
+        "vae": ("/object_info/VAELoader", "VAELoader", "vae_name"),
+    }
+    spec = route_map.get(kind)
+    if not spec:
+        return False
+    route, cls, field = spec
+    try:
+        info = request(route)
+        names = info[cls]["input"]["required"][field][0]
+        return name in names
+    except (OSError, KeyError, ValueError, TypeError, IndexError, RuntimeError):
+        return False
 FAST_MODEL = "anima-turbo-v1.1.safetensors"
 FINE_MODEL = "anima-aesthetic-v1.1.safetensors"
 REFERENCE_MODEL = "anima-base-v1.0.safetensors"
@@ -278,10 +361,15 @@ def tidy_prompt(text, protected=(), multi=False):
 def translate_caption(text, report):
     if not re.search(r"[\u3400-\u9fff]", text):
         return text
-    import torch
-
-    report("正在本地整理中文提示词…")
-    tokenizer, model = load_translator()
+    try:
+        import torch
+        report("正在本地整理中文提示词…")
+        tokenizer, model = load_translator()
+    except ImportError as exc:
+        raise ValueError(
+            "当前轻量运行环境未安装本地翻译组件（torch/transformers），"
+            "请使用对话里的本地千问助手或直接输入英文描述。"
+        ) from exc
     tokens = tokenizer(text, return_tensors="pt")
     if tokens.input_ids.shape[-1] > 512:
         raise ValueError("提示词太长，请把人物、服装、动作和场景浓缩为几句。")
@@ -454,6 +542,11 @@ def request(route, data=None):
         messages = [issue.get("message", "") + " " + issue.get("details", "")
                     for node in details.get("node_errors", {}).values()
                     for issue in node.get("errors", [])]
+        bad = set(details.get("node_errors") or {})
+        if (error.code == 400 and bad and bad <= {"620","621","622","623","624","625","626","630","631","632","633","634","635","636","637"}
+                and "622" in (data or {}).get("prompt", {})):
+            from duet_control import ControlRejected
+            raise ControlRejected("\n".join(messages)) from error
         raise RuntimeError("\n".join([fault.get("message", "生成任务提交失败"), *messages])) from error
 
 
@@ -465,18 +558,29 @@ def start_comfy(report):
         return
     except URLError:
         pass
+    if EXTERNAL_COMFY:
+        raise RuntimeError(f"未检测到外部 ComfyUI 服务（{ADDRESS}），请先启动你的 ComfyUI 后重试。")
     report("正在启动本地 ComfyUI…")
+    python = resolve_comfy_python()
+    cmd = [
+        str(python),
+        "-u", "main.py", "--listen", "127.0.0.1", "--port", str(PORT),
+        "--offline", "--disable-all-custom-nodes", "--disable-auto-launch",
+        "--whitelist-custom-nodes", "snapref",
+        "--output-directory", str(OUTPUT),
+        "--input-directory", str(REFERENCE_INPUT),
+    ]
+    extra_args = settings.get("comfy_args")
+    if isinstance(extra_args, list) and all(isinstance(x, str) and x.strip() for x in extra_args):
+        cmd.extend(extra_args)
+    env = os.environ.copy()
+    extra_env = settings.get("comfy_env")
+    if isinstance(extra_env, dict):
+        env.update({str(k): str(v) for k, v in extra_env.items()})
     with LOG.open("ab") as log:
         process = subprocess.Popen(
-            [
-                str(INSTALL / ".venv" / "Scripts" / "python.exe"),
-                "-u", "main.py", "--listen", "127.0.0.1", "--port", str(PORT),
-                "--offline", "--disable-all-custom-nodes", "--disable-auto-launch",
-                "--whitelist-custom-nodes", "snapref",
-                "--output-directory", str(OUTPUT),
-                "--input-directory", str(REFERENCE_INPUT),
-            ],
-            cwd=INSTALL, stdout=log, stderr=subprocess.STDOUT,
+            cmd,
+            cwd=INSTALL, env=env, stdout=log, stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
     for _ in range(180):
@@ -712,8 +816,12 @@ def render(workflow, report, repairs, descriptions, bindings, on_original):
         with TemporaryDirectory(prefix="detail-", dir=REFERENCE_INPUT) as folder:
             source = Path(folder) / "base.png"
             shutil.copyfile(original, source)
-            workflow["100"] = {"class_type": "LoadImage", "inputs": {
-                "image": source.relative_to(REFERENCE_INPUT).as_posix()}}
+            image_ref = (
+                upload_image(source, "neko-detail")
+                if EXTERNAL_COMFY
+                else source.relative_to(REFERENCE_INPUT).as_posix()
+            )
+            workflow["100"] = {"class_type": "LoadImage", "inputs": {"image": image_ref}}
             local_pass(workflow, image, detections, descriptions, workflow["7"]["inputs"]["seed"], bindings)
             if scale_after:
                 workflow["15"]["inputs"]["image"] = workflow["9"]["inputs"]["images"]
@@ -821,9 +929,11 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
              loras=(), rescale_cfg=True, cfg_zero_star=None):
     fine = mode == FINE
     model = REFERENCE_MODEL if reference else FINE_MODEL if fine else FAST_MODEL
-    if not (INSTALL / "models" / "diffusion_models" / model).is_file():
+    if EXTERNAL_COMFY:
+        start_comfy(report)
+    if not model_available("diffusion_models", model):
         raise RuntimeError(f"模型尚未就绪：{model}")
-    if reference and not (INSTALL / "models" / "loras" / REFERENCE_ADAPTER).is_file():
+    if reference and not model_available("loras", REFERENCE_ADAPTER):
         raise RuntimeError(f"参考图模型尚未就绪：{REFERENCE_ADAPTER}")
     active_loras = _normalize_loras(loras, lora, strength, trigger)
     merged_trigger = _merge_unique_terms(*(item["trigger"] for item in active_loras if item["trigger"]))
@@ -832,6 +942,30 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         prompt, report, mode, reference, reference_mode, preset, cast, interaction,
         regional, repairs, compiled, merged_trigger, patch, selected_role, extra_negative,
         blueprint=blueprint, style_active=style_active)
+    duet = (blueprint or {}).get("duet_control") if not patch and not reference else None
+    solo = None
+    if (not duet and fine and not cast and not patch and not reference and not enhance
+            and aspect in ("","portrait") and not splits and (blueprint or {}).get("solo_pose")):
+        from duet_control import valid_solo, solo_condition
+        if valid_solo(blueprint["solo_pose"]):
+            solo = blueprint["solo_pose"]
+            positive = solo_condition(solo, positive)
+            negative += ', from behind, back view, facing away, hidden face'
+            if blueprint.get('anchor'):
+                blueprint = dict(blueprint,anchor=solo_condition(solo,blueprint['anchor']))
+            aspect = "portrait"
+    if duet:
+        from duet_control import valid
+        if not valid(duet,len(cast)) or aspect not in ("", "landscape") or (splits and splits != [50]):
+            duet = None
+    if duet:
+        from duet_control import condition
+        positive, negative, cues = condition(duet, positive, negative)
+        if cues:
+            regions = cues
+            regional = False
+            if not aspect:
+                aspect = "landscape"
     if on_prompt:
         on_prompt(positive + ("\n\n分区（从左到右）\n" + "\n".join(regions) if regions else ""), negative)
     start_comfy(report)
@@ -884,7 +1018,10 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "NekoCanvas", "images": ["8", 0]}},
     }
-    if regions and regional:
+    if duet and duet["kind"] != "hug":
+        from quality import soft_regional_anchor
+        soft_regional_anchor(workflow, regions, strength=.55 if duet["kind"] == "props" else .45, end=.55)
+    elif regions and regional:
         r_strength = blueprint.get("region_strength", 0.38) if blueprint else 0.38
         r_end = blueprint.get("region_end", 1.0) if blueprint else 1.0
         regional_guidance(workflow, regions, splits=splits, strength=r_strength, end=r_end)
@@ -945,14 +1082,22 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         with TemporaryDirectory(prefix="edit-", dir=REFERENCE_INPUT) as directory:
             source = Path(directory) / "base.png"
             shutil.copyfile(path, source)
-            workflow["100"] = {"class_type": "LoadImage", "inputs": {
-                "image": source.relative_to(REFERENCE_INPUT).as_posix()}}
+            source_ref = (
+                upload_image(source, "neko-edit")
+                if EXTERNAL_COMFY
+                else source.relative_to(REFERENCE_INPUT).as_posix()
+            )
+            workflow["100"] = {"class_type": "LoadImage", "inputs": {"image": source_ref}}
             mask_rel = None
             diff_model = None
             if mask_path and Path(mask_path).is_file():
                 mask_file = Path(directory) / "mask.png"
                 shutil.copyfile(mask_path, mask_file)
-                mask_rel = mask_file.relative_to(REFERENCE_INPUT).as_posix()
+                mask_rel = (
+                    upload_image(mask_file, "neko-edit")
+                    if EXTERNAL_COMFY
+                    else mask_file.relative_to(REFERENCE_INPUT).as_posix()
+                )
                 workflow["42"] = {"class_type": "DifferentialDiffusion", "inputs": {
                     "model": workflow["7"]["inputs"]["model"], "strength": 1.0,
                 }}
@@ -973,6 +1118,12 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
         workflow["9"]["inputs"]["images"] = ["15", 0]
     if enhance and not reference:
         refine(workflow,splits=splits)
+    if solo or (duet and fine and not enhance and width > height):
+        from duet_control import render_optional
+        uploader = (lambda p: upload_image(p, "neko-pose")) if EXTERNAL_COMFY else None
+        return render_optional(workflow, solo or duet, REFERENCE_INPUT, request, report,
+            lambda graph: render(graph, report, repairs, regions or [positive], face_bindings, on_original),
+            uploader=uploader)
     if not reference:
         return render(workflow, report, repairs, regions or [positive], face_bindings, on_original)
 
@@ -989,9 +1140,12 @@ def generate(prompt, report, mode=FAST, seed=None, reference=None, reference_mod
                 image = image.crop((x, y, x+side, y+side))
             image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
             image.convert("RGB").save(image_path)
-        workflow["10"] = {"class_type": "LoadImage", "inputs": {
-            "image": image_path.relative_to(REFERENCE_INPUT).as_posix(),
-        }}
+        ref_image = (
+            upload_image(image_path, "neko-ref")
+            if EXTERNAL_COMFY
+            else image_path.relative_to(REFERENCE_INPUT).as_posix()
+        )
+        workflow["10"] = {"class_type": "LoadImage", "inputs": {"image": ref_image}}
         workflow["11"] = {"class_type": "SnapRef", "inputs": {
             "model": ["1", 0], "clip": ["2", 0], "vae": ["3", 0], "image": ["10", 0],
             "adapter": REFERENCE_ADAPTER, "mode": reference_mode, "ref_in_uncond": False,
@@ -1013,15 +1167,41 @@ def run_workflow(workflow, report=print):
 
 
 def await_image(job):
+    from urllib.parse import urlencode
+
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
         result = request(f"/history/{job}").get(job)
         if result:
             images = result.get("outputs", {}).get("9", {}).get("images", [])
             if images:
-                saved = OUTPUT / images[0]["subfolder"] / images[0]["filename"]
-                if saved.is_file():
+                item = images[0]
+                sub = item.get("subfolder") or ""
+                name = item["filename"]
+                if (not isinstance(name,str) or not isinstance(sub,str) or Path(name).name!=name
+                        or ':' in sub+name or Path(sub).anchor or '..' in Path(sub).parts
+                        or Path(name).suffix.lower() != '.png'):
+                    raise ValueError("Invalid ComfyUI output name")
+                saved = OUTPUT / sub / name
+                if not saved.resolve().is_relative_to(OUTPUT.resolve()):
+                    raise ValueError("Invalid ComfyUI output directory")
+                if not EXTERNAL_COMFY and saved.is_file():
                     return saved
+                if EXTERNAL_COMFY:
+                    # Remote counters may start at 1 every time a server is reset.
+                    from uuid import uuid4
+                    saved = OUTPUT / ('NekoCanvas_external_' + uuid4().hex + '.png')
+                query = urlencode({"filename": name, "subfolder": sub, "type": item.get("type", "output")})
+                with urlopen(f"{ADDRESS}/view?{query}", timeout=60) as response:
+                    data = response.read(64*1024*1024+1)
+                if len(data)>64*1024*1024 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError("Invalid ComfyUI PNG response")
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                with TemporaryDirectory(dir=saved.parent) as tmp:
+                    part = Path(tmp)/'result.png'
+                    part.write_bytes(data)
+                    part.replace(saved)
+                return saved
             for event, details in result.get("status", {}).get("messages", []):
                 if event == "execution_error":
                     raise RuntimeError(details.get("exception_message", "Anima 生成失败"))
@@ -1092,7 +1272,7 @@ def open_window():
     accent = "#a63f71"
     font = "Microsoft YaHei UI"
     root = tk.Tk()
-    root.title("NekoCanvas · v2.7.0 经典版")
+    root.title("NekoCanvas · v2.8.1 经典版")
     root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(850, root.winfo_screenheight()-90)}")
     root.minsize(880, 740)
     root.configure(bg=background)

@@ -43,12 +43,26 @@ def install():
         print(f"{kind} installed")
 
 
+def _is_system_python(exe_path):
+    """Return True only for OS/Program-Files global Python installs (allow .venv, python_embeded, NekoCanvasRuntime)."""
+    import os
+
+    resolved = str(Path(exe_path).resolve()).lower()
+    for env_key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)"):
+        root = os.environ.get(env_key)
+        if root and resolved.startswith(str(Path(root).resolve()).lower()):
+            return True
+    return False
+
+
 def ensure_runtime():
-    """Called only after confirmation. Keep dependencies in the ComfyUI environment."""
+    """Called only after confirmation. Allows .venv, python_embeded, and NekoCanvasRuntime."""
     if importlib.util.find_spec('onnxruntime') is None:
         python=Path(sys.executable).with_name('python.exe')
-        if sys.prefix==sys.base_prefix or not python.is_file():
-            raise RuntimeError('请使用 ComfyUI 的虚拟环境启动 NekoCanvas。')
+        if not python.is_file():
+            raise RuntimeError('未找到可用 Python 解释器，无法安装定位组件。')
+        if sys.prefix==sys.base_prefix and _is_system_python(python):
+            raise RuntimeError('请勿向系统全局 Python 写入组件，请使用 ComfyUI 环境或 NekoCanvasRuntime 启动。')
         subprocess.run([str(python),'-I','-m','pip','install','--disable-pip-version-check',
                         '--only-binary=:all:','onnxruntime'],check=True,timeout=360,
                        creationflags=subprocess.CREATE_NO_WINDOW,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)

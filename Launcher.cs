@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("2.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.8.1.0")]
 [assembly: System.Reflection.AssemblyProduct("NekoCanvas")]
 [assembly: System.Reflection.AssemblyTitle("NekoCanvas")]
 static class NekoCanvas {
@@ -16,7 +16,7 @@ static class NekoCanvas {
         try {
             if (!File.Exists(start)) throw new FileNotFoundException("Extract the complete ZIP before starting.", start);
             string shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-            var cmd = new ProcessStartInfo(shell, "-NoProfile -STA -ExecutionPolicy RemoteSigned -File \"" + start + "\"" +
+            var cmd = new ProcessStartInfo(shell, "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + start + "\"" +
                 (args.Length == 1 && args[0] == "--setup" ? " --setup" : ""));
             cmd.WorkingDirectory = root;
             cmd.UseShellExecute = false;

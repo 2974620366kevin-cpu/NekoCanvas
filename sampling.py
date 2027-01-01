@@ -30,7 +30,7 @@ def monitor(address, graph, report):
     async def listen():
         import aiohttp
         async with aiohttp.ClientSession() as session:
-            url = address.replace("http://","ws://") + "/ws?clientId=" + client
+            url = address.replace("https://","wss://",1).replace("http://","ws://",1) + "/ws?clientId=" + client
             async with session.ws_connect(url, timeout=3) as socket:
                 ready.set()
                 while not stop.is_set():

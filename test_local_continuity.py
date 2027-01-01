@@ -74,6 +74,47 @@ class LocalContinuity(unittest.TestCase):
                 self.assertTrue(self.app.imagine(phrase,self.prior,'source.png')['localOnly'])
         self.assertIsNone(pose_edit.intent('重画整张，右边改成挥手，其他不变',self.prior,has_source=True))
 
+    def test_protected_names_and_positions(self):
+        for line in ('别动左边的女孩，只让右边闭眼','祥子保持不变，右一闭眼',
+                     '只让爱音闭眼，保留左边的丰川祥子','别动祥子，右边改成挥手'):
+            with self.subTest(line=line):
+                plan,edit=self.local(line,self.prior)
+                self.assertEqual(edit['side'],'right')
+                self.assertEqual(plan['focusRole'],self.right)
+        for line in ('不要动爱音，只让右边闭眼','左三闭眼','左一和右一闭眼',
+                     '别动左边的爱音，只让右边闭眼','只让右边的祥子闭眼'):
+            with self.subTest(line=line),self.assertRaises(ValueError):
+                pose_edit.intent(line,self.prior,has_source=True)
+
+    def test_ordinal_positions(self):
+        trio=dict(cast=[[self.left],['邦邦 · 若叶睦'],[self.right]])
+        for line,idx in [('从右数第二个闭眼',1),('左2闭眼',1),('最左的女孩闭眼',0),
+                         ('从左起第三个闭眼',2),('右一闭眼',2)]:
+            self.assertEqual(pose_edit.intent(line,trio,has_source=True)['target_idx'],idx)
+        self.assertEqual(pose_edit._resolve_side('左手挥手，右手比耶',trio),('',-1))
+
+    def test_close_then_smile_keeps_one_eye_state(self):
+        prior=dict(self.prior,subjectDetails={self.left:'open eyes',self.right:'eyes open smiling, looking at camera'})
+        plan,_=self.local('左一不动，只让右一闭眼',prior)
+        self.assertNotIn('eyes open',plan['subjectDetails'][self.right])
+        plan,_=self.local('再只让她微笑',plan)
+        self.assertEqual(plan['subjectDetails'][self.left],'open eyes')
+        right=plan['blueprint']['subjects'][1]
+        self.assertIn('closed eyes',right['expression'])
+        self.assertIn('smile',right['expression'])
+        self.assertNotIn('looking at camera',right['pose'])
+
+    def test_portrait_overlap_excludes_contact(self):
+        prior=dict(self.prior,framing='upper body',regional=True,layers={},
+                   subjectDetails={self.left:'facing front, looking at camera',
+                                   self.right:'facing forward, looking at camera'})
+        plan,_=self.local('只让右边闭眼',prior)
+        self.assertFalse(plan['regional'])
+        self.assertTrue(plan['blueprint']['soft_regions'])
+        for changes in (dict(interaction='双人 · 击掌'),dict(layers={'互动':'holding hands'}),
+                        dict(framing='full body'),dict(subjectDetails={self.left:'facing front'})):
+            self.assertFalse(qwen_bridge.shared_portrait(dict(prior,**changes)))
+
     def test_solo_keeps_layers(self):
         solo=dict(cast=[],choices={'角色':self.left,'动作':'日常 · 翻开书页'},layers={'服装':'green jacket','动作':'reading'},
                   interaction='各自动作',regional=False,text='reading',framing='upper body')

@@ -114,3 +114,27 @@ body:not(.chatting) #rail{background:#fff9fc}
 .wipeTag.left{left:12px}.wipeTag.right{right:12px}
 #dialog:has(.wipeCompare){width:min(1060px,93vw)}
 @media(max-height:760px){.wipeCompare{height:50vh}}
+
+/* Local image reader and optional text-to-image workspace */
+dialog:has(.pictureLab){width:min(730px,94vw);background:linear-gradient(160deg,#fff5f8,#fffdfa 42%,#faf8ff)}
+.pictureLab{display:grid;gap:10px;padding:3px 2px}
+.labLaunch button{flex:1;border:1px solid #f1dce4;background:#fff8fa;color:#994666;font-size:12px}
+.labDrop,.labRow{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.labDrop{padding:14px 16px;border:1px dashed #d6a1ba;border-radius:17px;background:#fffafccc;gap:13px}
+.labDrop.over{background:#fae0eb}
+.labDrop img{width:96px;height:82px;border-radius:12px;object-fit:contain;background:#f6eff4}
+.labDrop div{flex:1;min-width:155px}
+.labDrop small,.labStatus{display:block;color:#756579;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.labStatus:empty{display:none}
+.pictureLab .pill{padding:7px 11px;background:white;border:1px solid #ebdfe8}
+.pictureLab .pill.picked,.pictureLab .pill:hover{background:#fbe8f0;border-color:#e8b8ca;color:#9c3159}
+.pictureLab textarea,.pictureLab input,.pictureLab select{background:white;border:1px solid #eadfe6;border-radius:12px;padding:10px;font-size:13px}
+.pictureLab textarea,.pictureLab details input{resize:vertical;width:100%;line-height:1.6;user-select:text}
+.pictureLab details{color:var(--sub);font-size:12px}
+.pictureLab summary{cursor:pointer;padding:4px 0}
+.editAdvice{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:12px 14px;border-radius:14px;background:#f4edf9;color:#684875}
+.editAdvice small{flex:1;min-width:190px;line-height:1.6}
+.pictureLab .labRow input{flex:1;min-width:130px}
+.pictureLab .labRow .primary{margin-left:auto}
+.pictureLab .labZh{margin:0;padding:9px 12px;font-size:13px;line-height:1.65;background:#f2edfa;border-radius:12px;user-select:text}
+@media(max-height:730px){.roomRail>button{padding-block:8px}.roomRail .sideTip{display:none}}

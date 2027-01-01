@@ -31,7 +31,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def fetch(url, target, size, sha, progress=lambda x: None):
+def fetch(url, target, size, sha, progress=lambda x: None, *, attempts=5, timeout=90):
     """Only publish verified bytes. Resume interrupted downloads without touching installed files."""
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -43,16 +43,16 @@ def fetch(url, target, size, sha, progress=lambda x: None):
             progress(1)
             return
         raise RuntimeError(f"Existing file differs; not overwritten: {target}")
-    for attempt in range(5):
+    for attempt in range(attempts):
         try:
             offset = partial.stat().st_size if partial.exists() else 0
             if offset > size:
                 raise ValueError(f"Unexpected partial file: {partial}")
             if offset < size:
-                headers = {"Accept-Encoding": "identity", "User-Agent": "NekoCanvas/2.7.0"}
+                headers = {"Accept-Encoding": "identity", "User-Agent": "NekoCanvas/2.8.1"}
                 if offset:
                     headers["Range"] = f"bytes={offset}-"
-                with urlopen(Request(url, headers=headers), timeout=90) as response:
+                with urlopen(Request(url, headers=headers), timeout=timeout) as response:
                     if response.status == 206:
                         if not response.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
                             raise ValueError("Invalid range response")
@@ -80,7 +80,7 @@ def fetch(url, target, size, sha, progress=lambda x: None):
             progress(1)
             return
         except OSError as error:
-            if attempt == 4 or isinstance(error, PermissionError):
+            if attempt + 1 == attempts or isinstance(error, PermissionError):
                 raise
             print(f"Retry {attempt+1}: {error}", flush=True)
             time.sleep(2**attempt)
@@ -110,6 +110,16 @@ def install_models(base, fine, chinese):
         report(0)
         fetch(url,base/rel,size,sha,report)
         done+=size
+    if fine:
+        # Keep optional guidance independent of the required Anima files.
+        step(95, "Optional solo and duet poses · 51 MB")
+        try:
+            pose=json.loads((APP/"models.json").read_text("utf8"))["duet"]
+            url="https://huggingface.co/{repo}/resolve/{revision}/{file}".format(**pose)
+            fetch(url, base/"models"/"model_patches"/pose["file"], pose["size"], pose["sha256"],
+                  attempts=1, timeout=20)
+        except (OSError, RuntimeError, ValueError, KeyError) as exc:
+            print(f"Optional pose guidance unavailable. Text generation remains enabled. {exc}", flush=True)
 
 
 def run(args, cwd):
@@ -178,10 +188,25 @@ def setup(root,fine=False,chinese=False):
     step(99,"Ready")
 
 
+def install_models_only(target, fine=False, chinese=False):
+    """Download verified Anima (and optional translation/pose) models into an existing ComfyUI folder."""
+    base = Path(target).resolve()
+    if not base.is_dir() or (not (base / "main.py").is_file() and not (base / "models").is_dir()):
+        raise ValueError(f"请选择包含 main.py 或 models 目录的 ComfyUI 根目录：{base}")
+    os.environ.update(PYTHONNOUSERSITE="1", PYTHONUTF8="1")
+    step(55, "Checking and downloading Anima models...")
+    install_models(base, fine, chinese)
+    step(99, "Models ready")
+
+
 if __name__=="__main__":
     args=argparse.ArgumentParser()
     args.add_argument("root",type=Path)
     args.add_argument("--fine",action="store_true")
     args.add_argument("--chinese",action="store_true")
+    args.add_argument("--models-only",action="store_true")
     opts=args.parse_args()
-    setup(opts.root,opts.fine,opts.chinese)
+    if opts.models_only:
+        install_models_only(opts.root,opts.fine,opts.chinese)
+    else:
+        setup(opts.root,opts.fine,opts.chinese)

@@ -218,4 +218,15 @@ dialog:has(.fitGrid){width:min(910px,94vw)}
 .galleryChips button{font-size:12px;padding:6px 13px;border-radius:999px;background:#f4eff6;color:#6b5c77}
 .galleryChips button.on{background:#cf5078;color:white;font-weight:600}
 .galleryCount{margin-left:auto;color:var(--sub);font-size:12px}
+.galleryChips .batchStart{background:#fff1f3;color:#af365a;border:1px solid #f7cfda}
+.batchBar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 -6px;padding:9px 12px;border-radius:16px;background:#fff9fb;border:1px solid #f6cfde;box-shadow:0 5px 16px #66364d12}
+.batchBar strong{font-size:13px;color:#aa345d}
+.batchBar button,.batchDanger{font-size:13px;padding:7px 12px;border-radius:999px}
+button.batchDanger{background:#bd3659;color:#fff;font-weight:600}
+button.batchDanger:hover:not(:disabled){background:#a42a49}
+label.piece{position:relative;display:block;cursor:pointer}
+label.piece:has(:checked){outline:3px solid #d94b7e;outline-offset:-3px;background:#ffedf4}
+label.piece:has(:focus-visible){outline:3px solid #7861bd}
+.piece .batchCheck{position:absolute;top:10px;right:10px;width:21px;height:21px;margin:0;accent-color:#be3969;cursor:pointer;box-shadow:0 1px 6px #3c284835}
+.batchNames{max-height:28vh;overflow:auto;padding:10px 14px;margin:12px 0 18px;background:#faf5f9;border-radius:14px;font-size:12px;line-height:1.9;overflow-wrap:anywhere}
 .styleFilterBtn.on{background:#ffe9f0;color:#ba3a63;font-weight:600}

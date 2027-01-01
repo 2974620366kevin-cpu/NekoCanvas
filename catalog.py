@@ -9,6 +9,12 @@ from threading import Event, RLock
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit, parse_qs, quote, unquote
 import requests
+from concurrent.futures import ThreadPoolExecutor, wait
+from time import monotonic
+from functools import lru_cache
+
+_SEARCH = ThreadPoolExecutor(max_workers=4)
+_DETAILS = ThreadPoolExecutor(max_workers=8)
 
 CIV = "https://civitai.com"
 HF = "https://huggingface.co"
@@ -66,11 +72,11 @@ def session():
 
 
 def get_json(url, method="GET", body=None, timeout=(8, 20), **params):
-    with session() as client:
+    with (requests.Session() if timeout[0]<=3 else session()) as client:
         if method == "PUT":
-            response = client.put(url, json=body, headers={"User-Agent": "NekoCanvas/2.7.0"}, timeout=timeout)
+            response = client.put(url, json=body, headers={"User-Agent": "NekoCanvas/2.8.1"}, timeout=timeout)
         else:
-            response = client.get(url, params=params, headers={"User-Agent": "NekoCanvas/2.7.0"}, timeout=timeout)
+            response = client.get(url, params=params, headers={"User-Agent": "NekoCanvas/2.8.1"}, timeout=timeout)
         with response:
             response.raise_for_status()
             return response.json()
@@ -119,13 +125,13 @@ def hf_files(repo, revision="main", filename="", channel="cn"):
     base = hf_base(channel)
     provider = "huggingface" if base == HF else "hf-mirror"
     try:
-        data = get_json(f"{base}/api/models/{repo}/revision/{quote(revision, safe='')}", blobs="true")
+        data = get_json(f"{base}/api/models/{repo}/revision/{quote(revision, safe='')}", blobs="true",timeout=(2,3))
     except requests.RequestException:
         if base == HF:
             raise
         base = HF
         provider = "huggingface"
-        data = get_json(f"{base}/api/models/{repo}/revision/{quote(revision, safe='')}", blobs="true")
+        data = get_json(f"{base}/api/models/{repo}/revision/{quote(revision, safe='')}", blobs="true",timeout=(2,3))
     if data.get("gated") or data.get("private"):
         raise ValueError("该仓库需要作者授权，请在原站下载后导入文件。")
     rev = data["sha"]
@@ -150,37 +156,69 @@ def hf_files(repo, revision="main", filename="", channel="cn"):
     return results
 
 
+def _parallel(pool, calls, seconds):
+    futures=[pool.submit(fn,*args) for fn,*args in calls]
+    if not futures:
+        return []
+    done,pending=wait(futures,timeout=seconds)
+    for f in pending:
+        f.cancel()
+    rows={}
+    errors=[]
+    for f in futures:
+        if f in done:
+            try:
+                for item in f.result():
+                    rows.setdefault(item.digest,item)
+            except Exception as exc:
+                errors.append(exc)
+    if not rows and (pending or errors):
+        raise errors[0] if errors else requests.Timeout()
+    return list(rows.values())
+
+
+@lru_cache(maxsize=4)
+def _directory(base,period):
+    return get_json(base+'/api/models',search='anima',filter='lora',sort='downloads',
+                    direction='-1',limit=300,full='true',timeout=(2,4))
+
+
+def _terms(text):
+    return re.findall(r'[a-z0-9]+|[一-龥]+',text.lower().replace('lora','').replace('anima ',' '))
+
+
 def hf_search(query, channel="cn", limit=8):
-    base = hf_base(channel)
-    term = f"anima {query}".strip() if query else "anima"
-    items = get_json(f"{base}/api/models", search=term, filter="lora", sort="downloads", direction="-1", limit=limit)
-    results, seen = [], set()
-    candidates = []
-    for item in items if isinstance(items, list) else []:
-        repo = str(item.get("id") or "")
-        low = repo.lower()
-        if not repo or "/" not in repo or "anima" not in low or "snapref" in low or "2.9b" in low or "gem" in low:
-            continue
-        if any(bad in low for bad in ("gguf", "fp8", "checkpoint", "base-v")):
-            continue
-        candidates.append(repo)
-    for repo in candidates[:5]:
-        try:
-            for pack in hf_files(repo, channel=channel):
-                if pack.digest not in seen:
-                    seen.add(pack.digest)
-                    results.append(pack)
-                    if len(results) >= 24:
-                        return results
-        except Exception:
-            continue
-    return results
+    base=hf_base(channel)
+    period=int(monotonic()//900)
+    try:
+        items=_directory(base,period)
+    except requests.RequestException:
+        items=_directory(HF,period)
+        channel='global'
+    terms=_terms(query)
+    def matches(value):
+        blob=''.join(_terms(value))
+        return all(t in blob for t in terms)
+    def candidates(items):
+        for item in items:
+            repo=item.get('id','')
+            if not re.fullmatch(r'[\w.-]+/[\w.-]+',repo) or not re.search(r'(?<![a-z])anima(?![a-z])',repo,re.I):
+                continue
+            if item.get('gated') or item.get('private') or re.search(r'gguf|fp8|checkpoint|base[-_]?v|snapref|2\.9b|controlnet|lllite|nsfw|sexy',repo,re.I):
+                continue
+            if matches(repo) or any(matches(repo+' '+f.get('rfilename','')) for f in item.get('siblings',[])):
+                yield repo
+    repos=list(candidates(items))
+    if terms and not repos:
+        repos=list(candidates(get_json(hf_base(channel)+'/api/models',search=max(terms,key=len),limit=60,full='true',timeout=(2,3))))
+    rows=_parallel(_DETAILS,[(hf_files,r,'main','',channel) for r in repos[:limit]],5)
+    return [p for p in rows if matches(p.title+' '+p.version)][:48]
 
 
 def ms_files(owner, name, revision="master", filename=""):
     repo = f"{owner}/{name}"
     data = get_json(f"{MS}/api/v1/models/{quote(owner, safe='')}/{quote(name, safe='')}/repo/files",
-                    Revision=revision, Recursive="True")
+                    Revision=revision, Recursive="True",timeout=(2,3))
     files = (data.get("Data") or {}).get("Files") or []
     results = []
     for f in files:
@@ -207,7 +245,7 @@ def ms_files(owner, name, revision="master", filename=""):
 
 def ms_search(query, limit=10):
     term = f"anima {query}".strip() if query else "anima lora"
-    data = get_json(f"{MS}/api/v1/dolphin/models", method="PUT", body={
+    data = get_json(f"{MS}/api/v1/dolphin/models", method="PUT", timeout=(2,4), body={
         "PageSize": limit, "PageNumber": 1, "SortBy": "Default", "Name": term, "SingleCriterion": [],
     })
     payload = data.get("Data") or {}
@@ -224,20 +262,11 @@ def ms_search(query, limit=10):
         if f"{owner}/{name}".lower() == "circlestone-labs/anima":
             continue
         candidates.append((owner, name, m.get("ChineseName") or ""))
-    for owner, name, zh in candidates[:5]:
-        try:
-            for pack in ms_files(owner, name):
-                if pack.digest not in seen:
-                    seen.add(pack.digest)
-                    title = zh or pack.title
-                    results.append(Pack(title, pack.name, pack.source, pack.url, pack.digest,
-                                        pack.size, pack.words, pack.version, pack.preview,
-                                        pack.category, pack.strength, pack.provider))
-                    if len(results) >= 24:
-                        return results
-        except Exception:
-            continue
-    return results
+    def resolve(owner,name,zh):
+        from dataclasses import replace
+        return [replace(p,title=zh or p.title) for p in ms_files(owner,name)]
+    return _parallel(_DETAILS,[(resolve,o,n,z) for o,n,z in candidates[:5]
+                               if not re.search('controlnet|lllite|checkpoint',n,re.I)],5)[:32]
 
 
 def search(query, channel=None):
@@ -250,24 +279,13 @@ def search(query, channel=None):
             params = dict(types="LORA", baseModels="Anima", nsfw="false", limit=30)
             if query:
                 params["query"] = query
-            return civ_models(get_json(CIV+"/api/v1/models", **params)["items"])
+            return civ_models(get_json(CIV+"/api/v1/models", timeout=(3,5), **params)["items"])
         if ch == "modelscope":
             return ms_search(query)
         if ch == "hf-mirror":
             return hf_search(query, channel="cn")
         # Default domestic direct channel: combine ModelScope + hf-mirror
-        combined, seen, errors = [], set(), []
-        for fn in (lambda: ms_search(query), lambda: hf_search(query, channel="cn")):
-            try:
-                for item in fn():
-                    if item.digest not in seen:
-                        seen.add(item.digest)
-                        combined.append(item)
-            except Exception as exc:
-                errors.append(exc)
-        if not combined and len(errors) == 2:
-            raise errors[0]
-        return combined
+        return _parallel(_SEARCH,[(ms_search,query),(hf_search,query)],9)
     link = urlsplit(query)
     if link.scheme == "https" and link.hostname in ("civitai.com", "www.civitai.com"):
         match = re.fullmatch(r"/(models|api/download/models|api/v1/model-versions)/(\d+)(?:/[^/]*)?/?", link.path)

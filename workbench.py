@@ -58,6 +58,10 @@ def photo(path, version, size):
         return 'data:image/jpeg;base64,'+b64encode(stream.getvalue()).decode()
 
 
+def _ai_dir():
+    return a.ai_dir()
+
+
 def local_packs():
     return sorted(str(p.relative_to(LORAS)) for p in LORAS.rglob('*.safetensors')
                   if p.name!=a.REFERENCE_ADAPTER and not p.is_symlink())
@@ -123,6 +127,7 @@ class Desktop(PackLibrary):
         self._lock=threading.RLock()
         self._pending=deque()
         self._active=None
+        self._active_ref=None
         self._recent=deque(maxlen=10)
         self._serial=0
         self._output=None
@@ -174,7 +179,7 @@ class Desktop(PackLibrary):
     def shortcut(self):
         script = ROOT/'Create-Shortcut.ps1'
         shell = Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
-        return subprocess.run([str(shell),'-NoProfile','-ExecutionPolicy','RemoteSigned',
+        return subprocess.run([str(shell),'-NoProfile','-ExecutionPolicy','Bypass',
                                '-File',str(script)],cwd=ROOT,
                               creationflags=subprocess.CREATE_NO_WINDOW).returncode
 
@@ -212,8 +217,9 @@ class Desktop(PackLibrary):
         return dict(aliases={name:[series,*aliases] for name,series,aliases,_ in a.CHARACTERS},
                     profiles={name:traits for name,_,_,traits in a.CHARACTERS},samples=list(SAMPLES),cards=json.loads((ROOT/'cards.json').read_text('utf8')),prefs=prefs,chatPrefs=prefs.get('chat',{}),catalog=CAT, custom=custom, draft=draft, packs=local_packs(), packMeta=self.inspect_installed(), channel=self._channel(), keywords=catalog.saved(),
                     bindings=studio.read_json(a.BINDINGS,{}), covers=studio.read_json(studio.COVERS,{}),
-                    fast=(a.INSTALL/'models'/'diffusion_models'/a.FAST_MODEL).is_file(),
-                    fine=(a.INSTALL/'models'/'diffusion_models'/a.FINE_MODEL).is_file(),
+                    fast=(a.model_available('diffusion_models', a.FAST_MODEL) if not a.EXTERNAL_COMFY else False),
+                    fine=(a.model_available('diffusion_models', a.FINE_MODEL) if not a.EXTERNAL_COMFY else False),
+                    externalComfy=bool(a.EXTERNAL_COMFY),
                     interactions=list(a.INTERACTIONS),pairs=list(a.PAIR_ACTIONS))
 
     def save_chat_prefs(self, data):
@@ -341,7 +347,145 @@ class Desktop(PackLibrary):
 
     def ref_image(self,path):
         p=self._ref.get(path)
-        return photo(p,p.stat().st_mtime_ns,180) if p and p.exists() else ''
+        if not p or not p.is_file():
+            return ''
+        with Image.open(p) as im:
+            if im.width*im.height>32_000_000:
+                return ''
+        return photo(p,p.stat().st_mtime_ns,180)
+
+    def read_picture(self,path,mode='auto'):
+        import image_reader
+        selected=self._ref.get(path)
+        if not selected or not selected.is_file() or mode not in image_reader.QUESTIONS:
+            return dict(error='请重新选择图片 / Select the picture again')
+        try:
+            return image_reader.read(selected,_ai_dir(),mode)
+        except ValueError as exc:
+            return dict(error=str(exc))
+        except Exception:
+            return dict(error='反推未完成，请检查图片或稍后重试 / Could not read image. Check the file or retry.')
+
+    def read_drop(self,payload,mode='auto'):
+        import base64
+        import image_reader
+        if mode not in image_reader.QUESTIONS or not isinstance(payload,str) or len(payload)>28_000_000:
+            return dict(error='图片过大，请选择文件 / Select a file instead')
+        try:
+            with TemporaryDirectory(prefix='neko-drop-') as folder:
+                selected=Path(folder)/'input'
+                raw=base64.b64decode(payload,validate=True)
+                if len(raw)>20*1024**2:
+                    return dict(error='图片过大，请选择文件 / Select a file instead')
+                selected.write_bytes(raw)
+                del raw
+                return image_reader.read(selected,_ai_dir(),mode)
+        except Exception:
+            return dict(error='无法读取图片，请稍后重试 / Could not read image. Retry later.')
+
+    def caption_chinese(self,caption):
+        import image_reader
+        import local_writer
+        if not isinstance(caption,str) or not 1<=len(caption)<=1800:
+            return dict(error='请选择整图反推 / Analyze the image first')
+        if not local_writer.LOCK.acquire(False):
+            return dict(error='助手忙，请稍后再试 / Assistant busy')
+        try:
+            zh=image_reader.summarize(_ai_dir(),caption)
+            return dict(zh=zh) if zh else dict(error='中文摘要未完成，请重试 / Retry translation')
+        except (OSError,subprocess.SubprocessError,UnicodeError):
+            return dict(error='中文摘要未完成，请重试 / Retry translation')
+        finally:
+            local_writer.LOCK.release()
+
+    def revise_caption(self,caption,change):
+        import image_reader
+        import local_writer as writer
+        if not caption.strip() or not change.strip() or len(caption)>1300 or len(change)>600:
+            return dict(error='请缩短描述或重新表述 / Try a shorter caption or instruction')
+        try:
+            replacement=image_reader.revise(caption,change,self.direct(change).get('choices',{}),CAT,a.CHARACTERS)
+        except ValueError as exc:
+            return dict(error=str(exc))
+        if replacement:
+            return dict(text=replacement)
+        folder=_ai_dir()
+        pref_size=studio.read_json(PREFS,{}).get('writerModel','')
+        size=writer.pick_installed(folder,pref_size)
+        if not size:
+            return dict(install=True)
+        if not writer.LOCK.acquire(False):
+            return dict(error='助手忙，请稍后再试 / Assistant busy')
+        try:
+            text=writer.infer(folder,size,change,caption)
+            if re.sub(r'\W','',text).casefold()==re.sub(r'\W','',caption).casefold():
+                return dict(error='没有检测到改动，请换一种说法或直接编辑。 / No change detected.')
+            return dict(text=text)
+        except Exception:
+            return dict(error='请缩短描述或重新表述 / Try a shorter caption or instruction')
+        finally:
+            writer.LOCK.release()
+
+    def stage_drop(self,payload):
+        import base64
+        from uuid import uuid4
+        from PIL import ImageOps
+        if not isinstance(payload,str) or len(payload)>28_000_000:
+            return dict(error='图片过大，请选择文件 / Select a file instead')
+        try:
+            raw=base64.b64decode(payload,validate=True)
+            if len(raw)>20*1024**2:
+                return dict(error='图片过大，请选择文件 / Select a file instead')
+            folder=a.REFERENCE_INPUT/'.staged-drops'
+            folder.mkdir(parents=True,exist_ok=True)
+            target=folder/(uuid4().hex[:12]+'.png')
+            with TemporaryDirectory(prefix='neko-stage-') as tmp:
+                temp=Path(tmp)/'input'
+                temp.write_bytes(raw)
+                del raw
+                with Image.open(temp) as img:
+                    if img.format not in ('PNG','JPEG','WEBP') or img.width*img.height>32_000_000:
+                        return dict(error='请选择不超过 3200 万像素的 PNG、JPEG 或 WebP')
+                    ImageOps.exif_transpose(img).convert('RGB').save(target)
+            with self._lock:
+                keep={target,self._active_ref,*(job[-1] for job in self._pending)}
+                old=sorted(folder.glob('*.png'),key=lambda p:p.stat().st_mtime,reverse=True)
+                for extra in old[8:]:
+                    if extra in keep or not re.fullmatch(r'[a-f0-9]{12}\.png',extra.name):
+                        continue
+                    try:
+                        extra.unlink()
+                        self._ref.pop(str(extra),None)
+                    except OSError:
+                        pass
+            return dict(path=str(target)) if self._allow(target) else dict(error='无法保存拖入图片')
+        except Exception:
+            return dict(error='无法读取图片，请稍后重试 / Could not read image. Retry later.')
+
+    def moss_status(self):
+        import moss
+        models=a.INSTALL/'models'
+        return dict(ready=moss.ready(models),editReady=moss.edit_ready(models),busy=moss.LOCK.locked(),progress=moss.progress)
+
+    def install_moss(self):
+        import moss
+        try:
+            if not (a.INSTALL/'comfy_extras'/'nodes_moss_image.py').is_file():
+                return dict(error='请先更新 ComfyUI 至 0.46.0 或更高版本 / Update ComfyUI first')
+            moss.install(a.INSTALL/'models')
+            return self.moss_status()
+        except Exception as exc:
+            return dict(error=str(exc)[:240])
+
+    def install_moss_edit(self):
+        import moss
+        try:
+            if not (a.INSTALL/'comfy_extras'/'nodes_moss_image.py').is_file():
+                return dict(error='请先更新 ComfyUI 至 0.46.0 或更高版本 / Update ComfyUI first')
+            moss.install_edit(a.INSTALL/'models')
+            return self.moss_status()
+        except Exception as exc:
+            return dict(error=str(exc)[:240])
 
     def info(self,name):
         p=gallery_file(name)
@@ -378,6 +522,18 @@ class Desktop(PackLibrary):
                 continue
         return results
 
+    def check_local(self,name,plan,text):
+        """Validate a chat handoff without starting inference or queuing a redraw."""
+        import pose_edit
+        try:
+            gallery_file(name)
+            edit=pose_edit.intent(text,plan,has_source=True)
+            if not edit:
+                return dict(error='请明确指定位置和动作，例如“只让左边的人挥手”。当前无法局部处理此指令。')
+            return dict(kind=edit['kind'])
+        except (ValueError,FileNotFoundError) as exc:
+            return dict(error=str(exc))
+
     def imagine(self, brief, prior=None, image_name=None):
         if prior and image_name is not None:
             import pose_edit
@@ -390,7 +546,7 @@ class Desktop(PackLibrary):
             except (ValueError,FileNotFoundError) as exc:
                 return dict(error=str(exc),localOnly=True)
         import local_writer as writer
-        folder=a.INSTALL/'NekoCanvas-AI'
+        folder=_ai_dir()
         pref_size=studio.read_json(PREFS,{}).get('writerModel','')
         size=writer.pick_installed(folder,pref_size)
         if not size:
@@ -430,7 +586,7 @@ class Desktop(PackLibrary):
         if not vision.writer.LOCK.acquire(False):
             return dict(error='助手忙，请稍后再试 / Assistant busy')
         try:
-            vision.install(a.INSTALL/'NekoCanvas-AI')
+            vision.install(_ai_dir())
             return dict(ready=True)
         except Exception as exc:
             return dict(error=str(exc))
@@ -440,7 +596,7 @@ class Desktop(PackLibrary):
     def writer_status(self):
         import vision
         import local_writer as writer
-        folder=a.INSTALL/'NekoCanvas-AI'
+        folder=_ai_dir()
         pref_size=studio.read_json(PREFS,{}).get('writerModel','')
         return dict(vision=vision.ready(folder),ready=[n for n in writer.MODELS if writer.installed(folder,n)],
                     active=writer.pick_installed(folder,pref_size),
@@ -450,7 +606,7 @@ class Desktop(PackLibrary):
         import local_writer as writer
         if size not in writer.MODELS:
             raise ValueError('Unknown model')
-        folder=a.INSTALL/'NekoCanvas-AI'
+        folder=_ai_dir()
         with self._lock:
             prefs=studio.read_json(PREFS,{})
             prefs['writerModel']=size
@@ -459,7 +615,7 @@ class Desktop(PackLibrary):
 
     def writer_run(self,size,text,install=False):
         import local_writer as writer
-        folder=a.INSTALL/'NekoCanvas-AI'
+        folder=_ai_dir()
         if size not in writer.MODELS or not writer.LOCK.acquire(False):
             return dict(error='助手忙，请稍后再试 / Assistant busy')
         try:
@@ -599,18 +755,21 @@ class Desktop(PackLibrary):
         from importlib.util import find_spec
         models=a.INSTALL/'models'
         diffusion=models/'diffusion_models'
+        fast_ok = a.model_available('diffusion_models', a.FAST_MODEL)
+        fine_ok = a.model_available('diffusion_models', a.FINE_MODEL)
         checks={
-            '快速预览': (diffusion/a.FAST_MODEL).is_file(),
-            '精细插画': (diffusion/a.FINE_MODEL).is_file(),
-            '文本编码': (models/'text_encoders'/'qwen_3_06b_base.safetensors').is_file(),
-            '图像解码': (models/'vae'/'qwen_image_vae.safetensors').is_file(),
-            '参考图': (diffusion/a.REFERENCE_MODEL).is_file() and (LORAS/a.REFERENCE_ADAPTER).is_file()
-                  and (a.INSTALL/'custom_nodes'/'snapref'/'__init__.py').is_file(),
+            '快速预览': fast_ok,
+            '精细插画': fine_ok,
+            '文本编码': a.model_available('text_encoders','qwen_3_06b_base.safetensors'),
+            '图像解码': a.model_available('vae','qwen_image_vae.safetensors'),
+            '参考图': (a.model_available('diffusion_models', a.REFERENCE_MODEL) and a.model_available('loras', a.REFERENCE_ADAPTER)
+                  and ((a.INSTALL/'custom_nodes'/'snapref'/'__init__.py').is_file() or a.EXTERNAL_COMFY)),
             '中文翻译': (a.TRANSLATOR/'config.json').is_file() and bool(find_spec('transformers')),
             '面部细化': (ROOT/'detectors'/'face.onnx').is_file() and bool(find_spec('onnxruntime')),
             '手部修复': (ROOT/'detectors'/'hand.onnx').is_file() and bool(find_spec('onnxruntime'))
         }
-        return dict(checks=checks,root=str(a.INSTALL),guide=(ROOT/('README.en.md' if lang=='en' else 'README.md')).read_text('utf8').split('<!-- APP_GUIDE -->')[-1])
+        root_label = a.ADDRESS if a.EXTERNAL_COMFY else str(a.INSTALL)
+        return dict(checks=checks,root=root_label,guide=(ROOT/('README.en.md' if lang=='en' else 'README.md')).read_text('utf8').split('<!-- APP_GUIDE -->')[-1])
 
     def guide_link(self,url):
         import webbrowser
@@ -664,6 +823,27 @@ class Desktop(PackLibrary):
 
     def submit(self,d):
         try:
+            if d.get('engine','anima') not in ('anima','moss'):
+                raise ValueError('Unknown image model')
+            if d.get('engine')=='moss':
+                import moss
+                moss_edit=bool(d.get('mossEdit'))
+                if moss_edit:
+                    if not moss.edit_ready(a.INSTALL/'models'):
+                        raise ValueError('请先安装 MOSS 原图编辑包 / Install MOSS Image Edit first')
+                    if (any(d.get(k) for k in ('multi','choices','face','hand','enhance','pack','loras','localEdit','blueprint'))
+                            or d.get('vision','off')!='off' or d.get('export')!='原尺寸'):
+                        raise ValueError('MOSS 原图编辑不支持此选项 / Unsupported option for MOSS Image Edit')
+                    if not d.get('reference'):
+                        raise ValueError('请先选择要编辑的原图 / Choose a source image first')
+                else:
+                    if not moss.ready(a.INSTALL/'models'):
+                        raise ValueError('请先安装 MOSS-Image / Install MOSS-Image first')
+                    if (any(d.get(k) for k in ('multi','choices','reference','face','hand','enhance','pack','loras','localEdit','blueprint'))
+                            or d.get('vision','off')!='off' or d.get('export')!='原尺寸'):
+                        raise ValueError('MOSS-Image 当前只支持文字生成 / MOSS supports text to image only')
+                if not 1<=len(d['text'].strip())<=4096:
+                    raise ValueError('请输入 1–4096 字的描述')
             prompt,fragments,cast=prepare(d)
             if cast: layout_edges(len(cast),d.get('splits'))
             ref=self._ref.get(d.get('reference')) if not cast else None
@@ -688,9 +868,11 @@ class Desktop(PackLibrary):
         if self._pending:
             item=self._pending.popleft()
             self._active=item[0]
+            self._active_ref=item[-1]
             threading.Thread(target=self._work,args=item,daemon=True).start()
         else:
             self._active=None
+            self._active_ref=None
 
     def _work(self,job,d,prompt,fragments,cast,ref):
         def report(message):
@@ -704,6 +886,8 @@ class Desktop(PackLibrary):
                           strength=d['strength'],trigger=d['trigger'],ref_mode=d['refMode'],fidelity=d['fidelity'])
             bindings=studio.read_json(a.BINDINGS,{})
             edit=d.get('localEdit')
+            if d.get('engine')=='moss':
+                settings.update(engine='moss',regional=False,rescaleCfg=False,cfgZeroStar=False)
             if edit:
                 settings.update(face=False,hand=False,enhance=False,rescaleCfg=False)
             repairs=[k for k in ('face','hand') if settings[k]]
@@ -727,7 +911,18 @@ class Desktop(PackLibrary):
                             reference=str(ref or ''),focus=d.get('focus'),compiled=d.get('compiled',False),
                             blueprint=d.get('blueprint'),
                             face_bindings={p[0]:b for p,b in zip(cast,faces)},description=d['text'])
-                if edit:
+                if settings.get('engine')=='moss':
+                    import moss
+                    if d.get('mossEdit'):
+                        settings['mossEdit']=True
+                        negative=d.get('negativeExtra') or moss.EDIT_NEGATIVE
+                        recipe.update(positive=prompt,negative=negative)
+                        result=moss.edit(a,ref,prompt,report,seed,settings,negative)
+                    else:
+                        negative=d.get('negativeExtra') or moss.NEGATIVE
+                        recipe.update(positive=prompt,negative=negative)
+                        result=moss.generate(a,prompt,report,seed,settings,negative)
+                elif edit:
                     import pose_edit
                     result=pose_edit.run(gallery_file(edit['source']),edit,d['mode'],seed,report,recipe,a.generate)
                 else:
@@ -742,22 +937,32 @@ class Desktop(PackLibrary):
                         on_original=lambda p:recipe.update(original=p.name))
                 recipe['image_stamp']=result.stat().st_mtime_ns
                 studio.write_json(studio.recipe_path(result),recipe)
-                # Publish the pair together. Keep uint64 seeds lossless across WebView.
-                with self._lock:
-                    job.update(image=result.name,seed=str(seed))
-                    self._output=dict(id=job['id'],index=i,name=result.name)
+                # A second generation stays in the gallery until review approves it.
+                candidate = checking and i == 1
+                if not candidate:
+                    with self._lock:
+                        job.update(image=result.name,seed=str(seed))
+                        self._output=dict(id=job['id'],index=i,name=result.name)
                 if checking:
                     try:
                         report('猫猫正在看图 · 人数、构图与场景')
-                        review=vision.inspect(a.INSTALL/'NekoCanvas-AI',result,d)
+                        review=vision.inspect(_ai_dir(),result,d)
                         recipe['vision']=review
                         if result.is_file() and result.stat().st_mtime_ns==recipe['image_stamp']:
                             studio.write_json(studio.recipe_path(result),recipe)
+                        if candidate:
+                            if (job.get('stop') or not result.is_file()
+                                    or not vision.retry_improved(job['vision'],review)):
+                                job['vision']=dict(job['vision'],retained=True)
+                                message='补画未确认改善，继续使用原图。两版均已保存在图库。'
+                                break
+                            with self._lock:
+                                job.update(first=job['image'],image=result.name,seed=str(seed))
+                                self._output=dict(id=job['id'],index=i,name=result.name)
                         job['vision']=review
                         repair_patch=review.get('repair_patch')
                         fix=vision.correction(review)
                         if (repair_patch or fix) and not i and d['vision']=='repair' and not job.get('stop') and result.is_file():
-                            job['first']=result.name
                             if repair_patch and d.get('blueprint'):
                                 advance_seed=repair_patch.get('bump_seed',True)
                                 bp=dict(d['blueprint'])
@@ -793,6 +998,10 @@ class Desktop(PackLibrary):
                             message+=' · '+review['problems'][0]
                         break
                     except Exception:
+                        if candidate:
+                            job['vision']=dict(job['vision'],retained=True)
+                            message='补画检查未完成，继续使用原图'
+                            break
                         message='图片已保存 · 本次看图未完成'
                         break
             job.update(message='已停止' if job.get('stop') else message,step=100)
@@ -813,10 +1022,10 @@ def launch(test=None):
     screen=ctypes.windll.user32.GetSystemMetrics
     width=max(970,min(1430,screen(0)-60))
     height=max(680,min(940,screen(1)-86))
-    ui._window=webview.create_window('NekoCanvas   ·   v2.7.0',html=html,js_api=ui,width=width,height=height,
+    ui._window=webview.create_window('NekoCanvas   ·   v2.8.1',html=html,js_api=ui,width=width,height=height,
                        min_size=(970,680),background_color='#fffdf9',text_select=True)
     def closing():
-        if ui._active or ui._transfer.locked() or ui.writer_status()["busy"]:
+        if ui._active or ui._transfer.locked() or ui.writer_status()["busy"] or ui.moss_status()['busy']:
             return ui._window.create_confirmation_dialog('退出 NekoCanvas','还有任务在运行，退出会中断队列或下载。确定退出？')
     ui._window.events.closing+=closing
     webview.start(test,ui,gui='edgechromium',icon=str(ROOT/'docs/neko.ico'))

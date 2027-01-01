@@ -117,14 +117,18 @@ COUNT_Q = "Count ONLY the main anime characters (people) clearly drawn in this p
 
 def assess(fields, d):
     count = len(d['cast']) if d['multi'] else int(bool(d['choices'].get('角色')))
-    full = bool(re.search(r'\bfull[- ]body\b|feet in frame',d['text'],re.I)
+    bp=d.get('blueprint') or {}
+    if not count and bp.get('duet_control'):
+        count = 2
+    checklist=bp.get('checklist') or {}
+    count=count or int(checklist.get('people') or 0)
+    full = bool(checklist.get('full_body') or re.search(r'\bfull[- ]body\b|feet in frame',d['text'],re.I)
                 or d['interaction'] in ('并肩散步','一起奔跑'))
     problems = []
     if count and count!=fields['people']:
         problems.append('人数可能不符')
     if full and fields['feet']=='no':
         problems.append('脚部可能被裁切')
-    bp=d.get('blueprint') or {}
     lower_text = ' '.join(filter(None, (d['text'],bp.get('setting'),bp.get('interaction_text')))).lower()
     for word, name, expected in SCENE_CHECKS:
         if re.search(r'\b(?:'+word+r')\b', lower_text) and not re.search(expected, fields['setting']):
@@ -139,6 +143,33 @@ def assess(fields, d):
             problems.append('请核对蓝色裙装' if color=='blue' and 'blue dress' in lower_text else '请核对服装颜色')
             break
     return dict(fields,problems=problems,expected=count,full=full)
+
+
+def retry_improved(before, after):
+    """Only promote a checked retry when a defect cleared without new warnings."""
+    expected = before.get('expected') or after.get('expected')
+    if expected and after.get('people') != expected:
+        return False
+    if before.get('full') and after.get('feet') != 'yes':
+        return False
+    if 'problems' not in after or not set(after['problems']) < set(before.get('problems', [])):
+        return False
+    for old in (before.get('audit') or {}).get('mismatches', []):
+        if not old.get('confirmed'):
+            continue
+        if old['kind']=='swap':
+            from qwen_bridge import _observed_hair
+            left, right = (_observed_hair(after.get(side+'_obs') or '') for side in ('left','right'))
+            if not left or not right or f'{left} left, {right} right' != old.get('expected'):
+                return False
+        if old['kind']=='outfit':
+            color = old.get('expected_color')
+            if not color or not re.search(r'\b'+re.escape(color)+r'\b',after.get('outfit') or '',re.I):
+                return False
+    for mismatch in (after.get('audit') or {}).get('mismatches', []):
+        if mismatch.get('confirmed'):
+            return False
+    return True
 
 
 def correction(report):
@@ -214,7 +245,7 @@ def inspect(folder, path, data):
                 result['problems'].append('全身构图待确认')
         if result['expected'] > 0 and result['people'] != result['expected']:
             second = observe(folder, path, COUNT_Q).strip()
-            if re.fullmatch(r'[0-9]', second) and int(second) != result['expected']:
+            if re.fullmatch(r'[0-9]', second) and int(second) == result['people']:
                 result['count_confirmed'] = True
         bp = data.get('blueprint')
         if bp:
@@ -236,7 +267,9 @@ def inspect(folder, path, data):
             audit = qwen_bridge.audit_observation(bp, result)
             result['audit'] = audit
             result['problems'] = list(dict.fromkeys([*result['problems'], *audit['problems']]))
-            patch = qwen_bridge.build_repair_patch(bp, audit)
+            # An omitted object in the caption alone cannot establish a broken grasp.
+            actionable = [m for m in audit['mismatches'] if m.get('kind') != 'prop']
+            patch = qwen_bridge.build_repair_patch(bp, dict(audit, mismatches=actionable))
             if patch:
                 result['repair_patch'] = patch
         return result

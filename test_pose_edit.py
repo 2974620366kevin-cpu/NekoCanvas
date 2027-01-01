@@ -30,6 +30,33 @@ class PoseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.palm_guide(Image.new('RGB',(256,256),'white'))
 
+    @patch('pathlib.Path.is_file',return_value=True)
+    @patch('detailer.detect')
+    def test_pair_wave_keeps_face_and_other_person(self,detect,_):
+        image=Image.new('RGB',(1000,600),'white')
+        detect.return_value=[(250,190,220),(750,190,220)]
+        for side,x in [('left',250),('right',750)]:
+            _,mask,_=p.locate(image,dict(kind='action',action_zh='挥手',side=side,people=2))
+            self.assertEqual(mask.crop((x-36,165,x+36,215)).getbbox(),None)
+            self.assertGreater(mask.getpixel((x,420)),200)
+            self.assertIsNone(mask.crop((500,0,1000,600) if side=='left' else (0,0,500,600)).getbbox())
+
+    @patch('pathlib.Path.is_file',return_value=True)
+    @patch('detailer.detect',return_value=[(490,160,200),(510,430,210)])
+    def test_vertical_pair_has_no_clear_left(self,*_):
+        with self.assertRaisesRegex(ValueError,'左右'):
+            p.locate(Image.new('RGB',(1000,600)),dict(kind='eyes',side='left',people=2))
+
+    @patch('pathlib.Path.is_file',return_value=True)
+    @patch('detailer.detect')
+    def test_two_hands_on_left_are_not_one_per_person(self,detect,_):
+        image=Image.new('RGB',(1000,600),'white')
+        faces=[(250,190,220),(750,190,220)]
+        for side in ('left','right'):
+            detect.side_effect=[faces,[(100,350,110),(350,370,105)]]
+            with self.assertRaises(ValueError):
+                p.locate(image,dict(kind='hand',side=side,people=2))
+
     @patch('pose_edit.locate')
     def test_bounded(self,locate):
         with TemporaryDirectory() as tmp:
@@ -41,6 +68,7 @@ class PoseTests(unittest.TestCase):
             locate.return_value=(guide,mask,box)
 
             def render(*args,**kwargs):
+                self.assertNotIn('in profile',args[0])
                 result=path.parent/kwargs['patch_folder']/'patch.png'
                 Image.new('RGB',image.size,'black').save(result)
                 return result

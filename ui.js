@@ -510,6 +510,227 @@ function discard(){
  let target=current,time=stamp;
  ask('移到回收站？',target+'\n只移走这张作品，其他版本不会受到影响。',async()=>{await call('recycle',target,time);toast('已移到回收站');revision=-1})
 }
+async function pictureLab(engine='anima',name='',recipe=null){
+ const m=modal(L('图片反推与绘画','Image to prompt & draw'),'lab'),root=el('div','pictureLab');
+ m.append(root);
+ const line=()=>{let row=el('div','labRow');root.append(row);return row};
+ const drop=el('div','labDrop'),preview=el('img'),intro=el('div');
+ preview.hidden=true;drop.append(preview,intro);root.append(drop);
+ intro.append(el('b','',L('选择、拖入或粘贴图片','Pick, drop or paste a picture')),el('small','',L('仅在本机处理 · 优先读取原图参数','Local only · Reads embedded prompts first')));
+ const choose=btn(drop,L('选图','Browse'),()=>select(''),'pill','photos');
+ const modes=line(),status=el('small','labStatus'),words=el('textarea'),zh=el('p','labZh');
+ words.placeholder=L('反推结果可在这里编辑，也可以直接输入一段画面描述。','Edit the recovered prompt here or describe a new picture.');
+ words.value=recipe?.positive||recipe?.prompt||(engine==='moss'?(document.body.classList.contains('chatting')?$('wish').value:d.text):'');
+ words.maxLength=4096;words.rows=5;zh.hidden=true;
+ root.append(status,words,zh);
+ const guidance=el('div','editAdvice'),guideText=el('small'),editInput=el('textarea');
+ guidance.append(guideText);root.append(guidance,editInput);
+ editInput.rows=3;editInput.maxLength=4096;
+ editInput.placeholder=L('只写想改的地方，例如把和服改为深红色，保留脸和紫藤。','Describe the change only, e.g. Make the kimono dark red. Keep the face and flowers.');
+ editInput.value=engine==='moss_edit'?words.value:'';
+ if(engine==='moss_edit')words.value='';
+ const edit=line(),change=el('input');change.maxLength=600;change.placeholder=L('接着改，例如把背景换成图书馆','Change the background to a library…');edit.append(change);
+ const tweak=btn(edit,L('修改描述','Revise'),()=>revise(),'pill','wand');
+ const tools=line();
+ btn(tools,L('复制提示词','Copy prompt'),()=>copyText(words.value),'pill');
+ btn(tools,L('填入对话','Use in chat'),()=>{
+  if(!words.value.trim()||words.value.length>600)return toast(L('请将描述控制在 1–600 字','Use 1–600 characters'));
+  const value=words.value;
+  const fill=()=>{closeModal();if(!document.body.classList.contains('chatting'))$('simpleMode').click();newRoom();$('wish').value=value;roomActive.draft=value;$('wish').focus()};
+  if($('wish').value.trim())ask(L('打开新对话？','Start a chat?'),L('当前未发送的输入将被替换。','Replace the current unsent message?'),fill);else fill()
+ },'pill');
+ const more=el('details');more.append(el('summary','',L('负向提示词与种子','Negative prompt and seed')));
+ const neg=el('textarea'),seed=el('input');neg.rows=2;neg.placeholder=L('留空使用模型默认负向词','Blank for model defaults');seed.placeholder=L('随机种子','Random seed');seed.inputMode='numeric';seed.value=recipe?.seed??'';neg.value=recipe?.negative||'';more.append(neg,seed);root.append(more);
+ const settings=line();
+ function selectBox(title,items,value){
+  const box=el('select');box.setAttribute('aria-label',title);
+  for(const [id,label] of items)box.add(new Option(label,id));
+  box.value=value;settings.append(box);return box
+ }
+ const model=selectBox('Model',[['anima','Anima'],['moss','MOSS-Image'],['moss_edit',L('MOSS 原图编辑','MOSS Image Edit')]],engine);
+ const aspect=selectBox('Aspect',[['square','1:1'],['landscape','3:2'],['portrait','2:3'],['wide','16:9'],['tall','9:16']],recipe?.settings?.aspect||'square');
+ const quality=selectBox('Quality',[['快速预览',L('快速预览','Preview')],['精细插画',L('精细插画','Fine')]],recipe?.settings?.mode||(engine==='anima'&&db.fine?'精细插画':'快速预览'));
+ const note=el('small','labStatus');root.append(note);
+ let path='',payload='',busy=false,ready=false,mode='auto',original='',timer,sourceName='',analysis=null;
+ let editingSource=engine==='moss_edit';
+ const params={edit:{},text:{}};
+ function localSource(){
+  if(!sourceName)return;
+  for(const t of threads){
+   const versions=t.turns.filter(r=>r.plan&&!r.error);
+   const index=versions.findIndex(r=>r.image===sourceName);
+   if(index>=0)return {t,index,plan:versions[index].plan}
+  }
+ }
+ const local=btn(guidance,L('回到原对话局部修改','Edit locally in original chat'),()=>run(async()=>{
+  const src=localSource();
+  if(!src||src.t.busy||editing)throw Error(L('请等待任务结束后重试','Wait for the current job first'));
+  const request=editInput.value.trim();
+  const value='第'+(src.index+1)+'张，'+request;
+  if(value.length>600)throw Error(L('请缩短修改指令','Shorten the instruction'));
+  if(request){
+   const check=await call('check_local',sourceName,src.plan,request);
+   if(check.error)throw Error(check.error);
+  }
+  if(!active())return;
+  const draft=src.t===roomActive?$('wish').value:src.t.draft;
+  if(draft?.trim())throw Error(L('原对话有未发送的草稿，请先处理草稿。','Finish the existing draft first.'));
+  closeModal();simple();switchThread(src.t);
+  $('wish').value=src.t.draft=value;$('wish').focus()
+ }),'pill');
+ function showSource(){
+  const isEdit=model.value==='moss_edit';
+  guidance.hidden=editInput.hidden=!isEdit;
+  edit.hidden=words.hidden=tools.hidden=isEdit;
+  modes.hidden=isEdit||!(path||payload);
+  zh.hidden=isEdit||!zh.textContent;
+  local.hidden=!isEdit||!localSource();
+  guideText.textContent=L('换装、换背景或改光影用 MOSS。只改一个人的动作或清理桌上的书，建议用原对话中的 Anima 局部重绘。', 'Use MOSS for outfits, backgrounds and lighting. For one pose or a book on a desk, use Anima in the original chat.')+
+   (local.hidden?L(' 当前图片没有关联的对话。',' No linked conversation.') : L(' 返回后确认再发送。',' Review before sending.'));
+  intro.querySelector('small').textContent=isEdit?L('只用原图和修改指令 · 另存新图','Edit from the image · Saves a new copy'):L('仅在本机处理 · 优先读取原图参数','Local only · Reads embedded prompts first')
+ }
+ const active=()=>root.isConnected&&dialogName==='lab'&&$('dialog').open;
+ const draw=btn(settings,L('画一张','Draw'),()=>run(submit),'primary','spark');
+ const install=btn(root,L('安装 MOSS · 约 13 GB','Install MOSS · 13 GB'),()=>run(async()=>{
+  const id=setInterval(async()=>{const s=await call('moss_status');if(active())note.textContent='MOSS · '+s.progress+'%'},1500);
+  try{const r=await call('install_moss');if(r.error)throw Error(r.error)}
+  finally{clearInterval(id);await modelInfo()}
+ }),'pill');
+ const installEdit=btn(root,L('安装 MOSS 编辑包 · 284 MB','Install MOSS Edit · 284 MB'),()=>run(async()=>{
+  const id=setInterval(async()=>{const s=await call('moss_status');if(active())note.textContent='MOSS Edit · '+s.progress+'%'},1500);
+  try{const r=await call('install_moss_edit');if(r.error)throw Error(r.error)}
+  finally{clearInterval(id);await modelInfo()}
+ }),'pill');
+ const vision=btn(root,L('安装本地视觉组件（最多约 2 GB）并继续','Install local vision (up to 2 GB) and continue'),()=>run(async()=>{
+  status.textContent=L('正在安装视觉组件…','Installing local vision…');
+  const r=await call('install_vision');if(r.error)throw Error(r.error);vision.hidden=true;
+  if(mode==='revise')await rewrite();else await analyze(mode)
+ }),'pill');
+ vision.hidden=install.hidden=installEdit.hidden=true;
+ async function modelInfo(){
+  const isMoss=model.value==='moss',isEdit=model.value==='moss_edit';
+  if(isEdit!==editingSource){
+   params[editingSource?'edit':'text']={seed:seed.value,neg:neg.value,status:status.textContent};
+   const values=params[isEdit?'edit':'text'];
+   seed.value=values.seed||'';neg.value=values.neg||'';more.open=!!(neg.value||seed.value);
+   status.textContent=values.status||'';vision.hidden=true;
+   editingSource=isEdit
+  }
+  showSource();
+  aspect.hidden=isEdit;
+  ready=!(isMoss||isEdit);draw.hidden=isMoss||isEdit;install.hidden=true;installEdit.hidden=true;
+  words.placeholder=isEdit?L('写下要改的内容，例如：只把浅蓝和服换成深红金色刺绣和服，保持人物和背景不变。','Describe only the change, e.g. Change only the dress to black. Keep face, pose and background unchanged.'):L('反推结果可在这里编辑，也可以直接输入一段画面描述。','Edit the recovered prompt here or describe a new picture.');
+  draw.textContent=isEdit?L('编辑原图','Edit image'):L('画一张','Draw');
+  note.textContent=L('按文字重新绘制，不会锁定原图。','Draws from text. The source image is not locked.');
+  if(!isMoss&&!isEdit)return;
+  const s=await call('moss_status');if(!active()||model.value!==(isEdit?'moss_edit':'moss'))return;
+  if(isEdit){
+   ready=!!s.editReady;draw.hidden=!ready;installEdit.hidden=ready;
+   if(!s.ready)installEdit.textContent=L('安装 MOSS 与编辑包 · 约 13.3 GB','Install MOSS + edit · 13.3 GB');
+   note.textContent=ready?L('MOSS 会重绘整张，细节可能变化。8 GB 显存建议先用快速预览。','MOSS repaints the frame. Details may change. Try Preview on 8 GB GPUs.'):L('需要 MOSS 底模和编辑增强包，支持断点续传。','Requires MOSS and its edit adapter. Resumable.');
+  }else{
+   ready=s.ready;draw.hidden=!ready;install.hidden=ready;
+   note.textContent=ready?L('MOSS 文生图 · 8 GB 显存建议先用快速预览。','MOSS text to image · Try Preview on 8 GB GPUs.'):L('可选模型，需新版 ComfyUI 和约 13 GB 磁盘。支持断点续传。','Optional · Recent ComfyUI and 13 GB of disk space required. Resumable.');
+  }
+ }
+ model.onchange=modelInfo;
+ async function run(fn){
+  if(busy||!active())return;
+  busy=true;root.querySelectorAll('input,button,select,textarea').forEach(x=>x.disabled=true);
+  try{await fn()}catch(e){status.textContent=e.message||String(e)}
+  finally{clearInterval(timer);busy=false;root.querySelectorAll('input,button,select,textarea').forEach(x=>x.disabled=false)}
+ }
+ function loading(){
+  const start=Date.now(),show=()=>status.textContent=L('本地分析中 · ','Reading locally · ')+Math.floor((Date.now()-start)/1000)+' s';
+  show();timer=setInterval(show,500)
+ }
+ function result(r){
+  if(r.error)throw Error(r.error);
+  if(r.install){vision.hidden=false;status.textContent=L('需要安装本地助手组件。','Local assistant required.');return false}
+  vision.hidden=true;return true
+ }
+ async function analyze(key){
+  mode=key;loading();
+  let r;
+  if(analysis&&['both','visual'].includes(key)){
+   if(key==='both'&&!analysis.zh){
+    const response=await call('caption_chinese',analysis.text);
+    if(response.error)throw Error(response.error);
+    analysis.zh=response.zh;delete analysis.warning
+   }
+   r={...analysis,zh:key==='both'?analysis.zh:''}
+  }else{
+   r=payload?await call('read_drop',payload,key):await call('read_picture',path,key);
+   if(r.source==='Qwen'&&['auto','both','visual'].includes(key))analysis=r
+  }
+  if(!result(r)||!active())return;
+  original=words.value=r.text;neg.value=r.negative;seed.value=r.seed;more.open=!!(r.negative||r.seed);
+  zh.hidden=!r.zh;zh.textContent=r.zh||'';
+  status.textContent=r.source==='Qwen'?L('AI 推测 · 请核对人物和动作','AI estimate · Check people and gestures'):r.source+L(' · 已读取内嵌参数',' · Embedded parameters');
+  if(key==='both'&&!r.zh)status.textContent=L('已保留英文，点「中英」重试中文摘要。','English retained. Select Bilingual to retry translation.');
+  for(const b of modes.children)b.classList.toggle('picked',b.dataset.mode===key)
+ }
+ for(const [key,cn,en] of [['visual','整图','Full'],['both','中英','Bilingual'],['style','画风','Style'],['clothes','服装','Outfit'],['action','动作','Pose'],['scene','场景','Scene'],['framing','构图','Framing'],['auto','原参数','Metadata']]){
+  const b=btn(modes,L(cn,en),()=>run(()=>analyze(key)),'pill');b.dataset.mode=key
+ }
+ modes.hidden=true;
+ async function select(fileName,file=null){
+  await run(async()=>{
+   let next='',data='',src='';
+   if(file){
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024)throw Error(L('请拖入 20 MB 以内 PNG、JPEG 或 WebP','Use PNG, JPEG or WebP up to 20 MB'));
+    src=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=fail;reader.readAsDataURL(file)});data=src.split(',')[1]
+   }else{next=await call('reference',fileName);if(!next)return;src=await call('ref_image',next)}
+   if(!active())return;
+   sourceName=fileName;path=next;payload=data;preview.hidden=!src;analysis=null;
+   preview.onload=()=>{
+    const ratio=preview.naturalWidth/preview.naturalHeight;
+    if(!active()||!ratio)return;
+    const options={square:1,landscape:1.5,portrait:2/3,wide:16/9,tall:9/16};
+    aspect.value=Object.keys(options).sort((a,b)=>Math.abs(Math.log(options[a]/ratio))-Math.abs(Math.log(options[b]/ratio)))[0]
+   };
+   preview.src=src;
+   words.value=original=zh.textContent='';params.text={};params.edit={};
+   status.textContent='';vision.hidden=true;showSource();
+   if(editingSource){editInput.focus();return}
+   neg.value=seed.value='';more.open=false;await analyze('auto')
+  })
+ }
+ root.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+ root.ondragleave=()=>drop.classList.remove('over');
+ root.ondrop=e=>{e.preventDefault();drop.classList.remove('over');const file=e.dataTransfer.files[0];if(file)select('',file)};
+ root.onpaste=e=>{const f=e.clipboardData.files[0];if(f){e.preventDefault();select('',f)}};
+ async function rewrite(){
+  if(!words.value.trim()||!change.value.trim()||words.value.length>1300)throw Error(L('需要 1–1300 字的原描述和修改要求','Enter a caption (up to 1300 characters) and a change'));
+  mode='revise';loading();const r=await call('revise_caption',words.value.trim(),change.value.trim());
+  if(result(r)){words.value=r.text;change.value='';zh.hidden=true;status.textContent=L('已修改，请确认后绘制','Revised · Review before drawing')}
+ }
+ function revise(){return run(rewrite)}
+ change.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)revise()};
+ btn(tools,L('恢复原文','Reset text'),()=>{if(original)words.value=original},'quiet');
+ async function submit(){
+  if(!ready||!(editingSource?editInput:words).value.trim())throw Error(L('请先填写描述或修改指令','Enter a prompt or edit instruction'));
+  let job;
+  if(model.value==='moss_edit'){
+   if(!path&&!payload)throw Error(L('请先选择要编辑的原图','Choose a source image first'));
+   if(!path&&payload){
+    const staged=await call('stage_drop',payload);
+    if(staged.error)throw Error(staged.error);
+    path=staged.path;
+   }
+   job=Object.assign(defaults(),{engine:'moss',mossEdit:true,reference:path,text:editInput.value.trim(),negativeExtra:neg.value.trim(),seed:seed.value.trim(),aspect:'',mode:quality.value,regional:false,vision:'off'});
+  }else{
+   job=Object.assign(defaults(),{engine:model.value,text:words.value.trim(),negativeExtra:neg.value.trim(),seed:seed.value.trim(),aspect:aspect.value,mode:quality.value,regional:false,vision:'off'});
+  }
+  const r=await call('submit',job);if(r.error)throw Error(r.error);
+  if(active()){closeModal();expert();toast(L('已加入绘图队列','Queued'));poll()}
+ }
+ choose.focus();await modelInfo();if(name&&active())await select(name);
+ else if(editingSource&&recipe?.reference){
+  const src=await call('ref_image',recipe.reference);
+  if(src&&active()){preview.src=src;preview.hidden=false;path=recipe.reference;showSource()}
+ }
+}
 function details(){
  if(!meta)return;
  let m=modal('作品信息');m.append(el('b','',current),el('p','',meta.size.join(' × ')+' px    /    种子 '+(meta.seed||'未知')));
@@ -518,6 +739,8 @@ function details(){
  if(meta.recipe.vision)showVision(m,meta.recipe.vision);
  let copyBar=el('div','bar');m.append(copyBar);
  btn(copyBar,'复制提示词',()=>copyText(meta.recipe.positive||meta.text||meta.recipe.prompt||'','已复制提示词'),'pill');
+ btn(copyBar,L('图片反推','Image to prompt'),()=>pictureLab('anima',current),'pill','wand');
+ btn(copyBar,L('MOSS 原图编辑','MOSS Edit'),()=>pictureLab('moss_edit',current),'pill','spark');
  if(meta.seed)btn(copyBar,'复制种子',()=>copyText(meta.seed,'已复制种子'),'pill');
  btn(m,'复用设置',restore,'primary','reset');btn(m,'用作参考',()=>setRef(current),'','photos');btn(m,'打开目录',()=>call('folder'),'','folder')
 }
@@ -529,6 +752,7 @@ async function retouch(){
 }
 function restore(){
  if(!meta)return;let active=meta,r=active.recipe||{},s=r.settings||{};
+ if(s.engine==='moss')return pictureLab(s.mossEdit?'moss_edit':'moss','',r);
  if(r.edit)return toast('这是局部重绘作品，可先打开原图复用设置');
  if(!r.prompt&&!meta.text&&!r.multi)return toast('这张图没有生成记录');
  ask('复用画布设置','用这张作品的参数与提示词替换当前草稿？',()=>{
@@ -542,18 +766,48 @@ function restore(){
  })
 }
 function go(view){
+ batchSelection=null;
  page=view;matches=null;++filterSeq;for(let k of ['home','album','stars'])$(k).classList.toggle('on',k===view);
  $('pageTitle').textContent={home:'画布',album:'图库',stars:'收藏'}[view];
  $('gallery').hidden=view==='home';$('workspace').hidden=view!=='home';
  if(view!=='home'){$('filter').value='';galleryLimit=32;$('gallery').scrollTop=0;gallery()}else fit()
 }
-let matches=null,filterSeq=0,filterTimer=0;
+let matches=null,filterSeq=0,filterTimer=0,batchSelection=null,recycling=false;
 $('filter').oninput=()=>{
+ batchSelection?.clear();
  const q=$('filter').value.trim(),ticket=++filterSeq;galleryLimit=32;clearTimeout(filterTimer);
  if(!q){matches=null;return gallery()}
+ matches=null;gallery();
  filterTimer=setTimeout(async()=>{let names=await call('find',q);if(ticket===filterSeq){matches=new Set(names);gallery()}},240)
 };
 let galleryFilter='all';
+function confirmBatch(){
+ if(!batchSelection?.size||recycling)return;
+ const selected=batchSelection,targets=[...selected],count=targets.length;
+ const stars=targets.filter(([n])=>favs.includes(n)).length;
+ const panel=modal(L(`将 ${count} 张作品移到回收站？`,`Move ${count} images to the Recycle Bin?`));
+ panel.append(el('p','',L(`其中有 ${stars} 张收藏。图片将从图库、收藏和对话中移除，对话文字保留。可从系统回收站恢复。`,`Includes ${stars} favorites. Images disappear from the gallery, favorites and chats. Chat text stays. You can restore files from the Recycle Bin.`)));
+ const list=el('div','batchNames');panel.append(list);
+ for(const [name] of targets)list.append(el('div','',(favs.includes(name)?'♥  ':'')+name));
+ const row=el('div','bar');panel.append(row);
+ btn(row,L('取消','Cancel'),closeModal).focus();
+ btn(row,L('确认移入回收站','Move to Recycle Bin'),async()=>{
+  if(recycling||selected!==batchSelection)return closeModal();
+  closeModal();recycling=true;gallery();
+  let failed=0;
+  try{
+   for(const [name,time] of targets){
+    try{await call('recycle',name,time);selected.delete(name)}
+    catch{failed++}
+   }
+  }finally{
+   recycling=false;revision=-1;
+   if(batchSelection===selected&&!selected.size)batchSelection=null;
+   if(page!=='home')gallery();
+   toast(failed?L(`已移走 ${count-failed} 张，${failed} 张未移走，请检查作品是否已变化或被占用。`,`Moved ${count-failed}. ${failed} failed. Check for changed or locked files.`):L(`已将 ${count} 张作品移到回收站`,`Moved ${count} images to the Recycle Bin`))
+  }
+ },'batchDanger','trash')
+}
 function gallery(){
  $('galleryTitle').textContent=page==='stars'?'收藏作品':'作品图库';
  let bar=$('gallery').querySelector('.galleryChips');
@@ -564,7 +818,7 @@ function gallery(){
  bar.replaceChildren();
  const kinds=[['all','全部'],['fav','仅收藏'],['detail','细化作品'],['local','局部修改']];
  for(const [id,label] of kinds){
-  btn(bar,label,()=>{galleryFilter=id;galleryLimit=32;gallery()},galleryFilter===id?'on':'');
+  btn(bar,label,()=>{if(id!==galleryFilter)batchSelection?.clear();galleryFilter=id;galleryLimit=32;gallery()},galleryFilter===id?'on':'').disabled=recycling;
  }
  let box=$('masonry');release(box);
  let q=$('filter').value.trim().toLowerCase();
@@ -573,18 +827,54 @@ function gallery(){
   if(galleryFilter==='fav'&&!favs.includes(n))return false;
   if(galleryFilter==='detail'&&!n.startsWith('NekoCanvas_Detail_'))return false;
   if(galleryFilter==='local'&&!/^NekoCanvas_(Local|Edit)_/.test(n))return false;
-  return !q||!matches||matches.has(n);
+  return !q||matches?.has(n);
  });
- bar.append(el('small','galleryCount',all.length+' 张'));
- for(let [,n] of all.slice(0,galleryLimit)){
-  let card=el('article','piece');box.append(card);thumb(card,n,460);card.firstChild.onclick=()=>{go('home');selectArt(n)};
-  let r=el('div','bar');card.append(r);r.append(el('small','',n.replace('NekoCanvas_','').replace(/_?\.png$/,'')),el('div','grow'));
-  btn(r,'',()=>favorite(n),favs.includes(n)?'liked':'','heart')
+ const searching=q&&!matches;
+ $('filter').disabled=recycling;
+ bar.append(el('small','galleryCount',searching?L('搜索中…','Searching…'):L(all.length+' 张',all.length+' images')));
+ $('batchBar')?.remove();
+ const selection=batchSelection;
+ let updateBatch;
+ if(!selection){
+  btn(bar,recycling?L('移除中…','Moving…'):L('批量删除','Batch delete'),()=>{batchSelection=new Map();gallery()},'batchStart','trash').disabled=!all.length||recycling
+ }else{
+  const available=new Map(all.map(([time,n])=>[n,time]));
+  for(const [n,time] of selection)if(available.get(n)!==time)selection.delete(n);
+  const tools=el('div','batchBar');tools.id='batchBar';box.before(tools);
+  const counter=el('strong');counter.setAttribute('aria-live','polite');tools.append(counter);
+  const toggle=btn(tools,'',()=>{
+   if(selection.size===all.length)selection.clear();
+   else for(const [time,n] of all)selection.set(n,time);
+   for(const input of box.querySelectorAll('.batchCheck'))input.checked=selection.has(input.value);
+   updateBatch()
+  },'pill');
+  toggle.disabled=recycling||!all.length;
+  tools.append(el('div','grow'));
+  btn(tools,L('取消','Cancel'),()=>{batchSelection=null;gallery()},'quiet').disabled=recycling;
+  const del=btn(tools,L('移到回收站','Recycle'),confirmBatch,'batchDanger','trash');
+  updateBatch=()=>{
+   counter.textContent=recycling?L('移除中…','Moving…'):L(`已选 ${selection.size} 张`,`${selection.size} selected`);
+   toggle.textContent=selection.size&&selection.size===all.length?L('取消全选','Clear selection'):L(`全选当前结果（${all.length}）`,`Select all results (${all.length})`);
+   del.disabled=!selection.size||recycling
+  };
+  updateBatch()
  }
- if(!all.length)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
+ for(let [time,n] of all.slice(0,galleryLimit)){
+  let card=el(selection?'label':'article','piece');box.append(card);thumb(card,n,460);
+  if(selection){
+   const check=el('input','batchCheck');check.type='checkbox';check.value=n;check.checked=selection.has(n);check.disabled=recycling;
+   check.setAttribute('aria-label',n);
+   check.onchange=()=>{if(check.checked)selection.set(n,time);else selection.delete(n);updateBatch()};
+   card.append(check)
+  }else card.firstChild.onclick=()=>{go('home');selectArt(n)};
+  let r=el('div','bar');card.append(r);r.append(el('small','',n.replace('NekoCanvas_','').replace(/_?\.png$/,'')),el('div','grow'));
+  if(!selection)btn(r,'',()=>favorite(n),favs.includes(n)?'liked':'','heart');
+  else if(favs.includes(n))r.append(el('span','liked','♥'))
+ }
+ if(!all.length&&!searching)box.append(el('p','','这里还没有作品。'));$('more').hidden=all.length<=galleryLimit
 }
 function settings(){
- let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.7.0'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
+ let m=modal('设置与帮助');m.append(el('b','','NekoCanvas   /   v2.8.1'),el('p','','本地创作 · Anima + ComfyUI\n当前草稿自动保存在本机。高清导出和细化选项收在「高级设置」。'));
  let row=el('div','section');m.append(row);
  optionsPanel(m);
  btn(row,'打开图片目录',()=>call('folder'),'','folder');btn(row,'本机检查与安装指南',setupGuide,'','info');
@@ -678,7 +968,7 @@ document.addEventListener('keydown',e=>{
  if($('dialog').open||document.body.classList.contains('chatting'))return;
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();generate();return}
  if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
- if(e.key==='Escape'){if(before)endComparison();else if(document.body.classList.contains('wide'))wide();else go('home')}
+ if(e.key==='Escape'){if(batchSelection){if(!recycling){batchSelection=null;gallery()}return}if(before)endComparison();else if(document.body.classList.contains('wide'))wide();else go('home')}
  if(['ArrowLeft','ArrowRight'].includes(e.key)&&page==='home'&&!before){
  let i=files.findIndex(x=>x[1]===current),next=i+(e.key==='ArrowRight'?1:-1);
  if(i>=0&&files[next]){selectArt(files[next][1]);$('film').children[next]?.scrollIntoView({block:'nearest',inline:'nearest'})}
@@ -712,8 +1002,8 @@ async function openPacks(previous=null){
  drawChannels();
  let bar=el('div','bar packActions');m.append(bar);
  let catFilter=previous?.category||'all',lastRows=[],installedMode=false;
- btn(bar,'精选',()=>{installedMode=false;search(null)});
- btn(bar,'热门',()=>{installedMode=false;search('')});
+ const featured=btn(bar,'精选',()=>{q.value='';search(null)});
+ const hot=btn(bar,'热门',()=>{q.value='';search('')});
  btn(bar,'本机已装',showInstalled,'pill');
  bar.append(el('div','grow'));
  btn(bar,'导入文件',async()=>{closeModal();let result=await call('tool','packs',q.value);if(result.pack)await acceptPack(result.pack,false)},'quiet','folder');
@@ -727,8 +1017,12 @@ async function openPacks(previous=null){
   }
  }
  drawCats();
+ const shortcuts=el('div','styleChips');m.insertBefore(shortcuts,catBar);
+ for(const word of ['画风','水彩','高清','细节','原神','明日方舟','绝区零']){
+  btn(shortcuts,word,()=>{q.value=word;search(word)})
+ }
  let note=el('p','', '仅显示 Anima 候选，默认走国内直连通道。请核对作品与作者说明。'),grid=el('div','packGrid');m.append(note,grid);
- let lastQuery=null;
+ let lastQuery=null,pendingSearch=null;
  q.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)search(q.value.trim())};
  function renderRows(rows){
   grid.replaceChildren();grid.classList.remove('installedList');
@@ -739,7 +1033,7 @@ async function openPacks(previous=null){
    let b=btn(grid,'',()=>packDetail(item,{input:q.value,query:lastQuery,category:catFilter}),'packTile');b.title=item.title;
    let cover=el('div','poster');b.append(cover);
    cover.innerHTML='<svg viewBox="0 0 64 64"><use href="#cat"/></svg>';
-   let meta=el('div','packMeta');b.append(meta);meta.append(el('b','',item.title),el('small','',(item.installed?'已安装 · ':'')+item.size+' MB · '+(item.strength||.65)));
+   let meta=el('div','packMeta');b.append(meta);meta.append(el('b','',item.title),el('small','',item.name.replace(/\.safetensors$/i,'')),el('small','',(item.installed?'已安装 · ':'')+item.size+' MB · '+(item.strength||.65)));
    let badges=el('div','packBadges');meta.append(badges);
    if(item.category)badges.append(el('em','',item.category));
    if(item.provider)badges.append(el('em','',providerLabel[item.provider]||item.provider));
@@ -752,6 +1046,8 @@ async function openPacks(previous=null){
   load();load()
  }
  async function showInstalled(){
+  pendingSearch=null;
+  hot.classList.remove('primary');featured.classList.remove('primary');
   installedMode=true;catBar.hidden=true;find.disabled=false;
   const ticket=++searchRun;
   grid.replaceChildren();note.textContent=L('正在检查本机增强包…','Checking installed add-ons…');
@@ -792,17 +1088,36 @@ async function openPacks(previous=null){
   }
  }
  async function search(query){
+  const requestKey=JSON.stringify([activeChannel,query]);
+  if(query!==lastQuery||((query===''||query===null)&&catFilter!=='all')){catFilter='all';drawCats();if(lastRows.length&&pendingSearch===requestKey){renderRows(lastRows);note.textContent+=' · 正在更新…'}}
+  if(pendingSearch===requestKey)return;
+  pendingSearch=requestKey;
+  hot.classList.toggle('primary',query==='');featured.classList.toggle('primary',query===null);
   installedMode=false;catBar.hidden=false;lastQuery=query;lastRows=[];
-  const ticket=++searchRun;note.textContent='正在通过「'+(channels.find(c=>c[0]===activeChannel)?.[1]||activeChannel)+'」查找增强包…';grid.replaceChildren();grid.classList.remove('installedList');find.disabled=true;
-  let res;
-  try{res=await call('library',query,activeChannel)}
+  const ticket=++searchRun,channel=activeChannel;
+  const valid=()=>ticket===searchRun&&grid.isConnected&&dialogName==='packs';
+  note.textContent=query===''?'正在更新热门增强包…':'正在查找增强包…';grid.replaceChildren();grid.classList.remove('installedList');find.disabled=false;
+  let res,local=[];
+  try{
+   if(query!==null&&!query.includes('://')){
+    const known=await call('library',null,channel);
+    if(!valid())return;
+    local=(known.rows||[]).filter(r=>[r.title,r.category,r.name,...r.words].join(' ').toLowerCase().includes(query.toLowerCase()));
+    if(local.length){lastRows=local;renderRows(local);note.textContent='先显示精选匹配 · '+(query===''?'正在更新热门榜…':'正在联网搜索…')}
+   }
+   res=await call('library',query,channel)
+  }
   catch(e){res={error:e.message||String(e)}}
-  if(ticket!==searchRun||!grid.isConnected||dialogName!=='packs')return;
-  find.disabled=false;
-  if(res.error){note.textContent=res.error;return}
-  lastRows=res.rows||[];
+  if(!valid())return;
+  pendingSearch=null;
+  if(res.error){note.textContent=(local.length?'已保留精选结果 · ':'')+res.error;return}
+  const remote=res.rows||[],ids=new Set(remote.map(r=>r.id));
+  lastRows=[...remote,...local.filter(r=>!ids.has(r.id))];
   if(!lastRows.length){note.textContent='没有找到，试试英文短名、切换通道或粘贴作者链接。';return}
   renderRows(lastRows)
+  if(catFilter==='all'&&query!==null&&!query.includes('://')){
+   note.textContent=(query===''?'热门 · ':res.term&&res.term!==query?res.term+' · ':'')+remote.length+' 个在线候选'+(lastRows.length>remote.length?' · 另含精选匹配':'')
+  }
  }
  search(previous?.query??null);q.focus();q.select()
 }

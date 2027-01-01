@@ -55,6 +55,8 @@ function persistRoom(){
  call('save_chats',rows,++roomSerial).catch(()=>toast(L('对话保存失败','Could not save conversation')))
 }
 function roomLanguage(){
+ if($('roomRead'))$('roomRead').querySelector('span').textContent=L('图片反推','Image to prompt');
+ if($('readLaunch'))$('readLaunch').lastChild.textContent=L('图片反推','Image to prompt');
  for(const [key,zh,en] of [['fresh','新对话','New chat'],['roomAlbum','我的图库','Gallery'],['roomStars','我的收藏','Favorites'],['roomSettings','设置与帮助','Settings']])$(key).querySelector('span').textContent=L(zh,en);
  $('simpleMode').lastChild.textContent=L('对话画室','Chat studio');$('expertMode').lastChild.textContent=L('高级模式','Advanced');
  $('findThread').placeholder=L('搜索对话','Search chats');$('findThread').setAttribute('aria-label',$('findThread').placeholder);
@@ -235,6 +237,7 @@ function showRoom(scroll=true){
    status.textContent=L('第 '+n+' 张','Image '+n)+(parent?L(' · 基于第 '+(r.base+1)+' 张',' · From image '+(r.base+1)):'')+(r.local?L(' · 局部修改',' · Local edit'):parent?L(' · 整图重绘',' · Redraw'):'')+(liveImage(r.image)?'':' · '+status.textContent)
   }
   if(liveImage(r.image)){
+   if(r.review?.retained)content.append(el('small','',L('补画未确认改善，继续使用原图。补画可在图库查看。','Kept the original. The retry is available in the gallery.')));
    const frames=el('div','outputs');content.append(frames);
    for(const name of [r.first,r.image].filter(liveImage)){
     const pic=btn(frames,'',()=>inspectRoom(name),'creation');thumb(pic,name,960);
@@ -243,6 +246,8 @@ function showRoom(scroll=true){
    const buttons=el('div','roomActions');content.append(buttons);
    btn(buttons,L('收藏','Favorite'),async()=>{await favorite(r.image);showRoom(false)},favs.includes(r.image)?'liked':'','heart');
    btn(buttons,L('提示词','Prompts'),()=>roomPrompt(r),'','info');
+   btn(buttons,L('反推','Describe'),()=>pictureLab('anima',r.image),'','wand');
+   btn(buttons,L('原图编辑','Edit image'),()=>pictureLab('moss_edit',r.image),'','photos');
    const preceding=liveImage(parent?.image)?parent:r.base!=null?null:roomActive.turns.slice(0,roomActive.turns.indexOf(r)).findLast(x=>liveImage(x.image));
    if(preceding)btn(buttons,L('前后对比','Compare'),()=>compareTurns(preceding,r),'','compare');
    btn(buttons,L('再画一张','Another version'),()=>sendWish(false,r),'','reset').disabled=!!roomActive.busy;

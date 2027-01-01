@@ -1,5 +1,6 @@
 """Only accept provider results held by the desktop process as download targets."""
 import threading
+import time
 import webbrowser
 from base64 import b64encode
 from functools import lru_cache
@@ -27,6 +28,7 @@ class PackLibrary:
     def __init__(self,folder):
         self._folder=folder
         self._results={}
+        self._search_cache={}
         self._cancel=threading.Event()
         self._lock=threading.RLock()
         self._transfer=threading.Lock()
@@ -53,8 +55,30 @@ class PackLibrary:
         from workbench import CAT
         ch = channel if channel in catalog.CHANNELS else self._channel()
         try:
-            items = packs.featured(ch) if query is None else packs.lookup(
-                query, {k.split(' · ')[-1]: v for k, v in CAT['角色'].items()}, channel=ch)[1]
+            terms={'画风':'style','水彩':'watercolor','动漫':'anime','细节':'detail','增强':'detail',
+                   '高清':'highres','质感':'detail','写实':'realistic','原神':'genshin',
+                   '明日方舟':'arknights','绝区零':'zzz','鸣潮':'wuthering waves','邦邦':'bang dream'}
+            for k,v in CAT['角色'].items():
+                label=k.split(' · ')[-1]
+                terms[label]=v
+                if k.startswith('邦邦 · ') and len(label)==4:
+                    terms.setdefault(label[-2:],v)
+            term=terms.get(query,query)
+            key=(ch,term)
+            if term is None:
+                items=packs.featured(ch)
+            elif '://' in term:
+                items=catalog.search(term,channel=ch)
+            else:
+                with self._lock:
+                    until,items=self._search_cache.get(key,(0,[]))
+                if until<time.monotonic():
+                    items=catalog.search(term,channel=ch)
+                    if items:
+                        with self._lock:
+                            if len(self._search_cache)>=64:
+                                self._search_cache.pop(next(iter(self._search_cache)))
+                            self._search_cache[key]=(time.monotonic()+600,items)
             rows = []
             for item in items:
                 self._results[item.digest] = item
@@ -64,7 +88,7 @@ class PackLibrary:
                     installed=(self._folder / item.name).is_file(), words=list(item.words),
                     category=item.category, strength=item.strength, provider=item.provider,
                 ))
-            return {'rows': rows, 'channel': ch}
+            return {'rows': rows, 'channel': ch, 'term': term}
         except Exception as exc:
             return {'error': catalog.explain(exc), 'channel': ch}
 

@@ -167,8 +167,8 @@ LIMIT=re.compile(r'只(?:想|需要|要)?(?:修改|改|动|修|重绘|调整|让
 SPECS={
     'palms':('anime illustration, high five, two hands seen from the side pressed flat against one another, fingertips together, anime art',
              'open palms, separated fingers, fingernails',.46),
-    'eyes':('eyes closed, closed eyes, both eyes shut, serene anime face, closed eyelids, thin curved eyelashes',
-            'open eyes, iris, pupil, teeth',.675),
+    'eyes':('solo, anime face, (closed eyes:1.18), both eyes gently shut, two matching closed eyelids, curved eyelashes',
+            'wink, one eye closed, one eye open, open eyes, visible iris, pupils, heterochromia, teeth',.74),
     'smile':('anime face, subtle gentle closed mouth smile, upturned corners of mouth, delicate lips',
              'open mouth, teeth, frown',.56),
     'hand':('anime hand, five distinct fingers, natural thumb, clean contours, accurate finger joints',
@@ -258,19 +258,36 @@ ACTION_SPECS={
 }
 
 
+def _role_names(role):
+    label=role.split(' · ')[-1]
+    yield label
+    if role.startswith('邦邦 · ') and len(label)==4:
+        yield label[-2:]
+
+
+def _position_words(text,count):
+    def ordinal(match):
+        side,number=match.groups()
+        rank=(int(number)-1 if number.isdigit() else '一二三'.index(number))
+        if count not in (2,3) or rank>=count:
+            raise ValueError('这个位置超出了画面人数，请确认要改哪位。')
+        order=('左边','中间','右边') if count==3 else ('左边','右边')
+        return order[rank if side=='左' else -1-rank]
+    text=re.sub(r'从?([左右])(?:边|侧)?(?:起|数)?第?([一二三123])(?!\d|只|手|眼|腿|步|点|下|些)个?',ordinal,text)
+    return re.sub(r'最([左右])(?=的|那|这|闭|挥|比|$)',r'\1边',text)
+
+
 def _resolve_side(text, prior):
     sides=set(re.findall(r'([左右])(?:边|侧|面|方)',text))
+    cast=(prior or {}).get('cast') or []
     if re.search('中间|中央|正中',text):
         sides.add('中')
     if len(sides)>1:
         raise ValueError('请一次只指定一侧。')
-    cast=(prior or {}).get('cast') or []
     hits=[]
     for i,row in enumerate(cast):
         role=row[0] if row else ''
-        label=role.split(' · ')[-1]
-        short_name=label[-2:] if role.startswith('邦邦 · ') and len(label)==4 else ''
-        if (label and label in text) or (len(short_name)>=2 and short_name in text):
+        if any(name and name in text for name in _role_names(role)):
             hits.append(i)
     if len(hits)>=2:
         raise ValueError('请一次只指定一侧。')
@@ -324,11 +341,21 @@ def intent(text,prior,*,has_source=False):
     if not prior or re.search('重画整张|重新构图|全图重画',text):
         return None
     from local_writer import resolve_followup
-    text=resolve_followup(text,prior)
+    text=resolve_followup(_position_words(text,len(prior.get('cast',[]))),prior)
     # Preserve clauses describe exclusions, never the person to edit.
-    keep=r'([左右](?:边|侧)|中间|中央|正中)(?:的人|那个人)?(?:保持不变|不动|别动|不变|不要改|不用改|不要动)(?=[，,。！!\s]|$)'
-    protected={'中' if '中' in s else s[0] for s in re.findall(keep,text)}
-    text=re.sub(keep,'',text)
+    names={re.escape(n) for row in prior.get('cast',[]) if row for n in _role_names(row[0]) if n}
+    place=r'(?:[左右](?:边|侧|面|方)|中间|中央|正中)'
+    who=place+r'(?:的?那?(?:个)?(?:人|女孩|女生|角色|男生))?'
+    if names:
+        who+='|(?:'+place+'的?)?(?:'+'|'.join(sorted(names,key=len,reverse=True))+')'
+    keep=(r'(?<![^，,。！!；;\s])(?:请)?(?:(?:别动|别改|不要动|不要改|保留)('+who+
+          r')|('+who+r')(?:保持不变|不动|别动|不变|不要改|不用改|不要动))(?=[，,。！!；;\s]|$)')
+    protected=set()
+    def exclude(match):
+        side,_=_resolve_side(match[1] or match[2],prior)
+        protected.add({'left':'左','right':'右','center':'中'}[side])
+        return ''
+    text=re.sub(keep,exclude,text)
     whole_book='整本书' in text and not protected and not re.search('别动|不动|不变|不要改',text)
     text=text.replace('整本书','书')
     removal=REMOVE_BOOK.search(text) if has_source else None
@@ -427,6 +454,8 @@ def revised_plan(prior,edit,catalog,profiles):
         row[1 if kind=='action' else 2]=''
         role=row[0]
         plan['focusRole']=role
+        if kind=='smile' and re.search(r'\b(?:closed eyes|eyes (?:closed|shut))\b',details.get(role,''),re.I):
+            value+=', closed eyes'
         details[role]=qb.merge_detail(details.get(role,''),value,replace=(field,))
         if kind=='action':
             if (len(rows)==2 and _has_table_context(edit.get('subject') or {})
@@ -443,7 +472,7 @@ def revised_plan(prior,edit,catalog,profiles):
         layers[field]=value
     detail=', '.join(dict.fromkeys(v.strip(' .,;') for v in layers.values() if v))
     plan.update(detail=detail,text='. '.join(filter(None,[plan.get('framing',''),detail])))
-    if qb.shared_table(plan) or qb.independent_trio(plan):
+    if qb.shared_table(plan) or qb.independent_trio(plan) or qb.shared_portrait(plan):
         plan['regional']=False
     plan['blueprint']=qb.build_blueprint(plan,catalog,profiles)
     return plan
@@ -465,6 +494,16 @@ def protect_table(mask,face,side,hands):
     fade=fade*fade*(3-2*fade)
     alpha=Image.fromarray(np.rint(255*fade[:,None]).astype('uint8')).resize(mask.size)
     return ImageChops.multiply(mask,alpha)
+
+
+def _keep_expression(mask,face):
+    """Protect the original expression while allowing movement around the head."""
+    from PIL import ImageChops
+    fx,fy,fs=face
+    guard=Image.new('L',mask.size,255)
+    radius=round(.31*fs)
+    ImageDraw.Draw(guard).ellipse((fx-radius,fy-radius,fx+radius,fy+radius),fill=0)
+    return ImageChops.multiply(mask,guard.filter(ImageFilter.GaussianBlur(max(2,.025*fs))))
 
 
 def _trio_region(image,faces,edit,hands=()):
@@ -495,10 +534,7 @@ def _trio_region(image,faces,edit,hands=()):
     from PIL import ImageChops
     if edit['kind']=='action':
         # Keep the target's eyes and mouth as well as its neighbours intact.
-        face_guard=Image.new('L',image.size,255)
-        radius=round(.31*fs)
-        ImageDraw.Draw(face_guard).ellipse((fx-radius,fy-radius,fx+radius,fy+radius),fill=0)
-        mask=ImageChops.multiply(mask,face_guard.filter(ImageFilter.GaussianBlur(max(2,.025*fs))))
+        mask=_keep_expression(mask,faces[idx])
         if hands:
             # Keep ordinary guards small. A raised palm from a known waving
             # neighbour may have its centre just inside this slot.
@@ -863,8 +899,18 @@ def locate(image,edit):
         boxes=[b for b in boxes if faces[0][0]<b[0]<faces[1][0] and b[1]<min(f[1] for f in faces)]
     if not boxes or len(boxes)>2 or (len(boxes)==2 and (not side or kind=='palms')):
         raise ValueError('未能唯一定位修改区域，原图未改。')
+    if (side and edit.get('people')==2 and len(faces)==2
+            and faces[1][0]-faces[0][0]<.35*min(f[2] for f in faces)):
+        raise ValueError('两张脸上下重叠，无法可靠判断左右，原图未改。')
     if side and len(boxes)==1 and (kind!='hand' or (boxes[0][0]<image.width/2)!=(side=='left')):
         raise ValueError('无法确认指定的左右位置，原图未改。')
+    if kind=='hand' and side and edit.get('people')==2:
+        if len(faces)!=2:
+            raise ValueError('未能确认两人的手部归属，原图未改。')
+        split=(faces[0][0]+faces[1][0])/2
+        boxes=[b for b in boxes if abs(b[0]-split)>.35*b[2] and (b[0]<split)==(side=='left')]
+        if len(boxes)!=1:
+            raise ValueError('指定一侧没有唯一清晰的手，原图未改。')
     face_box=boxes[-1 if side=='right' else 0]
     others=[f for f in faces if f!=face_box]
     if kind=='table':
@@ -920,6 +966,9 @@ def locate(image,edit):
     else:
         box=face_box
     guide,mask=region(image,box,kind,others,side=side)
+    if (kind=='action' and len(faces)==2 and not edit.get('liftHead')
+            and edit.get('action_zh') in ('挥手','招手','比耶','剪刀手','举手','敬礼')):
+        mask=_keep_expression(mask,face_box)
     if (kind=='action' and edit.get('action_zh') in ('挥手','招手','比耶','剪刀手','举手','敬礼')
             and _has_table_context(edit.get('subject') or {})
             and (Path(__file__).parent/'detectors'/'hand.onnx').is_file()):
@@ -1077,8 +1126,6 @@ def run(source,edit,mode,seed,report,recipe,generate,*,_intermediate=None,_ancho
         positive,negative,strength=_action_prompt(edit)
     else:
         positive,negative,strength=SPECS[edit['kind']]
-    if edit['kind']=='eyes' and edit['side'] and edit.get('people')!=3:
-        positive+=', face in profile facing '+('left' if edit['side']=='right' else 'right')
     gallery=_intermediate.parent.parent if _intermediate else source.parent
     with TemporaryDirectory(prefix='pose-',dir=gallery) as tmp:
         folder=Path(tmp)

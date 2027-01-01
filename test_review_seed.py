@@ -11,7 +11,38 @@ from test_workbench import draft
 
 
 class ReviewSeedTests(unittest.TestCase):
-    def check_run(self, first_seed, expected_seeds, **options):
+    def test_swap_needs_positive_evidence(self):
+        import vision
+        old=dict(expected=2,problems=['swap'],audit=dict(mismatches=[
+            dict(kind='swap',confirmed=True,expected='blue left, pink right')]))
+        new=dict(people=2,problems=[],left_obs='blue hair')
+        self.assertFalse(vision.retry_improved(old,new))
+        self.assertFalse(vision.retry_improved(old,dict(new,right_obs='unclear')))
+        self.assertTrue(vision.retry_improved(old,dict(new,right_obs='pink hair')))
+
+    def test_action_grounding(self):
+        import qwen_bridge as q
+        layers={'动作':'tying her hair, giving a bouquet'}
+        q.ground_actions('扎高马尾的女孩正抱着花束奔跑', layers, False)
+        self.assertEqual(layers['动作'], 'high ponytail, cradling a bouquet, running mid-stride')
+        for source in ('正在扎高马尾，送给她花束','穿跑步鞋','两位女孩奔跑','不要奔跑','两位女性，左边抱花束，右边喝茶'):
+            original={'动作':'tying her hair, giving a bouquet'}
+            plan=q.rescue_missing_semantics(source, {'layers':original.copy()})
+            self.assertEqual(plan['layers']['动作'],original['动作'])
+
+    def test_uncertain_count_and_prop_only_are_not_repaired(self):
+        import vision
+        data=dict(multi=False,cast=[],choices={},text='',interaction='',blueprint={'duet_control':True})
+        fields=dict(people=4,feet='yes',setting='',action='',outfit='')
+        audit=dict(problems=['核对花束'],mismatches=[dict(kind='prop',confirmed=True)])
+        with patch('vision.observe',side_effect=[fields,'3']),patch('qwen_bridge.audit_observation',return_value=audit):
+            result=vision.inspect(None,None,data)
+        self.assertEqual(result['expected'],2)
+        self.assertIn('核对花束', result['problems'])
+        self.assertNotIn('count_confirmed',result)
+        self.assertNotIn('repair_patch',result)
+
+    def check_run(self, first_seed, expected_seeds, *, retained=False, **options):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
             app = w.Desktop()
@@ -30,9 +61,23 @@ class ReviewSeedTests(unittest.TestCase):
             self.assertFalse(job.get('error'), job)
             self.assertEqual(seeds, expected_seeds)
             shown = app.status(0, False)['recent'][0]
-            self.assertEqual(shown['seed'], str(seeds[-1]))
+            selected=seeds[0] if retained else seeds[-1]
+            if retained:
+                self.assertTrue(shown['vision']['retained'])
+                self.assertEqual(shown['image'],'1.png')
+                self.assertTrue((folder/'2.png').exists())
+                self.assertNotIn('first',shown)
+            self.assertEqual(shown['seed'], str(selected))
             recipe = w.studio.read_json(w.studio.recipe_path(folder / shown['image']), {})
-            self.assertEqual(recipe['seed'], seeds[-1])
+            self.assertEqual(recipe['seed'], selected)
+
+    def test_bad_or_unverified_retry_keeps_original(self):
+        original=dict(problems=['wrong count'],expected=2,people=4,count_confirmed=True)
+        for candidate in (dict(problems=[],people=3), dict(problems=['new defect'],people=2),
+                          dict(problems=[],people=2,audit={'mismatches':[{'confirmed':True}]}),
+                          RuntimeError('review interrupted')):
+            with self.subTest(candidate=candidate),patch('vision.inspect',side_effect=[original,candidate]):
+                self.check_run(123,[123,124],vision='repair',retained=True)
 
     def test_targeted_retry_respects_seed_policy(self):
         large = 2**64 - 1
@@ -44,7 +89,7 @@ class ReviewSeedTests(unittest.TestCase):
     def test_legacy_retry_and_batch_still_advance(self):
         large = 2**53 + 1
         cropped = dict(problems=['crop'], confirmed=True, full=True, people=1, feet='no')
-        with patch('vision.inspect', side_effect=[cropped, dict(problems=[])]):
+        with patch('vision.inspect', side_effect=[cropped, dict(problems=[],feet='yes',people=1)]):
             self.check_run(large, [large, large+1], vision='repair')
         self.check_run(large, [large, large+1, large+2], count=3)
 
